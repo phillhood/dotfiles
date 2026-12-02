@@ -131,7 +131,7 @@ hl.window_rule({
 		class = "steam_app_default",
 		title = "^World of Warcraft$",
 	},
-	workspace = "10",
+	workspace = "10 silent",
 	fullscreen = true,
 })
 
@@ -161,6 +161,11 @@ hl.window_rule({
 
 hl.window_rule({
 	match = { class = "discord" },
+	opacity = "1.0 override",
+})
+
+hl.window_rule({
+	match = { class = "^steam_app_default$" },
 	opacity = "1.0 override",
 })
 
@@ -267,13 +272,7 @@ hl.bind(mod .. " + V", function()
 	hl.dispatch(hl.dsp.window.float({ action = "toggle" }))
 end)
 
-hl.bind(mod .. " + F", function()
-	local w = hl.get_active_window()
-	if w and w.title and w.title:match("World of Warcraft") then
-		return
-	end
-	hl.dispatch(hl.dsp.window.fullscreen())
-end)
+hl.bind(mod .. " + F", hl.dsp.window.fullscreen())
 
 -- Media keys ----------------------------------------------------------------
 hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"), { locked = true, repeating = true })
@@ -661,6 +660,14 @@ local function jump_to_game()
 		hl.dispatch(hl.dsp.focus({ window = battlenet }))
 	end
 end
+
+hl.on("window.open", function(w)
+	if w and w.class == "steam_app_default" and w.title == "World of Warcraft" then
+		set_profile("home", function()
+			hl.dispatch(hl.dsp.focus({ window = w }))
+		end)
+	end
+end)
 
 -- Jump to the game: WoW, else the Battle.net launcher.
 hl.bind(mod .. " + F1", function()

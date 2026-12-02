@@ -68,9 +68,29 @@ tells them apart, so every rule and window lookup must match on title too.
   active. It used to carry `workspace = "name:WoW"`; because that assignment is
   not silent, every time the launcher mapped a window it dragged the view to
   the WoW workspace mid-task.
-- `SUPER+V` (float) and `SUPER+F` (fullscreen) both no-op on WoW: it manages
-  its own windowed-fullscreen, and toggling the compositor's makes it fight the
-  tiler and snap or break.
+- WoW's in-game display mode must be **Windowed**, not Fullscreen (Windowed).
+  In Windowed it takes whatever size Hyprland gives it and re-renders to
+  match, so fullscreen and tiling both behave. In Fullscreen (Windowed) it
+  fights the compositor: told it is fullscreen, it reverts within ~50ms to
+  Hyprland's *maximized* state (2554x1396 inside the gaps and under waybar,
+  `fullscreen: 1`), and when tiled it requests maximize and covers its
+  neighbours. If that mode is ever needed, `fullscreen_state = "2 0"` plus
+  `suppress_event = "maximize fullscreen"` on the rule holds it.
+- WoW always opens on workspace 10, which belongs to the home profile. The
+  rule places it there with `silent`, and a `window.open` hook then calls
+  `set_profile("home")` and focuses it. A non-silent rule would pull the view
+  to workspace 10 while the profile state, waybar and workspace map still said
+  work.
+- `wow-fullscreen` only applies when the window maps. With
+  `misc:on_focus_under_fullscreen` at its default of `2`, a window opening on
+  WoW's workspace drops WoW to a tile. `SUPER+F` is the way back, so it must
+  keep working on WoW; it used to no-op there, which left a tiled WoW with no
+  recovery key.
+- `SUPER+V` (float) no-ops on WoW: it manages its own windowed-fullscreen, and
+  floating it makes it fight the compositor and snap or break.
+- The whole `steam_app_default` class carries `opacity = "1.0 override"`.
+  HyprMod sets active and inactive opacity to 0.95 globally, which showed
+  through WoW whenever it was not fullscreen.
 - `SUPER+grave` focuses WoW if running, else the Battle.net window (by object,
   so any workspace works), else focuses the WoW workspace and launches the
   Lutris game — the launcher lands there as the active workspace, not by rule.
