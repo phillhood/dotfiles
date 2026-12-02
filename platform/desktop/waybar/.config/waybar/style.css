@@ -284,8 +284,11 @@ window#waybar.empty #mpris {
    lands on the right, which no amount of padding tuning corrects. */
 #custom-swaync {
   color: @fg;
-  padding: 0px 10px 0px 8px;
   border-radius: 3px;
+}
+
+#notif-box #custom-swaync {
+  padding: 0px 10px 0px 8px;
 }
 
 #custom-swaync,
