@@ -65,10 +65,14 @@ row_gap = 1
 rows = [
   ["state_icon", { token = "workspace", fg = "#c6a0f6", bold = true }],
   [{ token = "branch", fg = "#cad3f5" }, { token = "git_status", dim = true }],
+  ["$gap"],
 ]
 
 [ui.sound]
-enabled = true
+enabled = false
 
 [ui.toast]
 delivery = "terminal"
+
+[experimental]
+kitty_graphics = true
