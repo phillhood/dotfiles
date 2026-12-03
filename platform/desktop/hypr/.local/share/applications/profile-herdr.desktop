@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Herdr
+Comment=Terminals and coding agents that keep running
+Exec=/home/phill/.config/hypr/scripts/herdr.sh
+Icon=herdr-app
+Terminal=false
+Categories=Development;

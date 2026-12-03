@@ -127,6 +127,25 @@ beside its config, so they reappear in the package on every run. Stow would then
 the real file already in `~/.config/herdr`, and because stow plans every package before applying any,
 that one conflict prints `All operations aborted` and leaves every package unlinked.
 
+## herdr-app mods are folder links
+
+herdr-app refuses a mod's `import` when the imported file's real path is outside that mod's folder.
+Stowed file by file, a mod's `icons.js` resolves into this repo and the mod fails to load with
+"resolves outside the application directory". A single file mod such as `close-pane-confirm` loads,
+which hides the problem until a mod imports something.
+
+So mod sources live in `platform/desktop/herdr-app/mods/`, which the package's `.stow-local-ignore`
+keeps out of `$HOME`. Each home's `mods/<name>` is a relative link committed in the package, pointing
+at that folder. Stow links the link, so the whole folder resolves into the repo and imports stay
+inside it. Add a new mod there and link it from each home; don't put mod files under `.config`.
+
+There are two homes. `~/.config/herdr-app` is the personal window. `~/.config/herdr-app-work` is
+the work window, started with `HC_SESSION=work HERDR_APP_HOME=~/.config/herdr-app-work
+HERDR_APP_ID=herdr-app-work` by `~/.config/hypr/scripts/herdr.sh` when the Hyprland profile is work.
+The separate herdr-core session keeps the work machines out of the personal window. The work
+home links keys, layout, theme and mods from the personal home and keeps its own `settings.json`,
+which differs only in `theme`. Change font or size in both.
+
 ## Repo-only files
 
 `tools/` is not stowed. `tools/terminals/` holds terminal colour-scheme tooling, and `tools/canonical/`

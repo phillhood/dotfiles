@@ -1,0 +1,3 @@
+# Replaces stow's default ignore list for this package only.
+^/mods$
+\.stow-local-ignore

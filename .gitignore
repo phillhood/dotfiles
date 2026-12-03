@@ -36,7 +36,7 @@ platform/unix/herdr/.config/herdr/.plugins.lock
 # `herdr config reset-keys` writes config.toml.bak-keybind-v2-<epoch>, which the
 # generic *.bak rule below does not match (it is not a .bak suffix)
 platform/unix/herdr/.config/herdr/*.bak*
-platform/desktop/herdr-app/.config/herdr-app/mods/*/gpui-kit.d.ts
+platform/desktop/herdr-app/mods/*/gpui-kit.d.ts
 # editor/backup copies anywhere
 *.bak
 
