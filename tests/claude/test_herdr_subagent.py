@@ -106,11 +106,30 @@ class TestHerdrSubagentHook(unittest.TestCase):
         self.run_hook(self.payload("SubagentStart"))
         self.assertEqual(self.calls(), [])
 
-    def test_stop_before_handback_keeps_the_viewer(self):
+    def test_stop_of_a_paused_subagent_keeps_the_viewer(self):
         self.write_transcript(_TOOL_DEFINITION, _TOOL)
-        r = self.run_hook(self.payload("SubagentStop"))
+        payload = self.payload("SubagentStop")
+        payload["background_tasks"] = [
+            {"id": "abc123def456", "type": "subagent", "status": "running"},
+            {"id": "b1", "type": "monitor", "status": "running"},
+        ]
+        r = self.run_hook(payload)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.calls(), [])
+
+    def test_stop_without_handback_of_a_subagent_no_longer_running_removes_the_viewer(self):
+        self.write_transcript(_TOOL_DEFINITION, _TOOL)
+        payload = self.payload("SubagentStop")
+        payload["background_tasks"] = [{"id": "other", "type": "subagent", "status": "running"}]
+        self.run_hook(payload)
+        self.assertEqual(self.calls(), ["kill explore-abc123", "rm explore-abc123"])
+
+    def test_start_keeps_long_names_within_the_hc_limit(self):
+        self.run_hook(self.payload("SubagentStart", agent_type="security-compliance-reviewer-extended"))
+        run = [c for c in self.calls() if c.startswith("run ")]
+        name = run[0].split("--name ")[1].split(" ")[0]
+        self.assertLessEqual(len(name), 32)
+        self.assertTrue(name.endswith("-abc123"))
 
     def test_stop_after_handback_kills_and_removes_the_viewer(self):
         self.write_transcript(_TOOL, _HANDBACK)

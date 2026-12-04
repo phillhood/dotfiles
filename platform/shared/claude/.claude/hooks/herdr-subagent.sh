@@ -19,8 +19,11 @@ follow() {
 }
 
 view() {
-  local f=$1
-  until [ -e "$f" ]; do sleep 0.2; done
+  local f=$1 tries=0
+  until [ -e "$f" ]; do
+    (( tries++ < 300 )) || return
+    sleep 0.2
+  done
   [ -e "${f%.jsonl}.meta.json" ] && jq -r '"\(.agentType) · \(.model)\n\(.description)\n"' "${f%.jsonl}.meta.json"
   follow "$f" | jq --unbuffered -r '
     select(.type == "assistant") | .message.content[]? |
@@ -45,9 +48,11 @@ command -v hc >/dev/null 2>&1 || exit 0
 id=$(jq -r '.agent_id // empty' <<<"$input" 2>/dev/null)
 [ -n "$id" ] || exit 0
 type=$(jq -r '.agent_type // "agent"' <<<"$input" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9-\n' '-')
+type=${type:0:25}
 name="${type%-}-${id:0:6}"
 transcript="$(dirname "$(jq -r '.transcript_path' <<<"$input")")/$(jq -r '.session_id' <<<"$input")/subagents/agent-$id.jsonl"
 handed_back() { grep -qF "$handback" "$transcript" 2>/dev/null; }
+paused() { jq -e --arg id "$id" 'any(.background_tasks[]?; .id == $id and .status == "running")' <<<"$input" >/dev/null 2>&1; }
 
 case $(jq -r '.hook_event_name' <<<"$input") in
   SubagentStart)
@@ -58,7 +63,7 @@ case $(jq -r '.hook_event_name' <<<"$input") in
     hc run --bg --no-notify --name "$name" --cwd "${cwd:-$PWD}" "$0" view "$transcript" >/dev/null 2>&1
     ;;
   SubagentStop)
-    handed_back || exit 0
+    handed_back || ! paused || exit 0
     hc kill "$name" >/dev/null 2>&1
     hc rm "$name" >/dev/null 2>&1
     ;;

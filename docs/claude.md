@@ -23,7 +23,10 @@ script as `herdr-subagent.sh view <transcript>`, which follows the subagent's tr
   signal is the `SubagentHandback` call in the transcript, matched as
   `"name":"SubagentHandback","input"` because the tool's definition is in the transcript too.
 - Start skips a subagent that has already handed back (a leftover monitor can wake it) or whose
-  viewer is still live. Stop does nothing until the handback, then kills and removes the viewer.
+  viewer is still live. Stop keeps the viewer while the payload's `background_tasks` lists the
+  subagent as `running` and it hasn't handed back, which is a pause; otherwise it kills and removes
+  the viewer, so one that failed or was cancelled goes too.
+- Names are cut to hc's 32 characters. A viewer whose transcript never appears gives up after 60s.
 - The viewer runs with `--no-notify`, or hc types an exit note into the session each time one ends.
 - Cleanup runs synchronously: a backgrounded `hc rm` is killed when the hook returns.
 - The pane is read-only. Steer a subagent through its session with `SendMessage`.
