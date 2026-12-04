@@ -9,6 +9,24 @@ The hooks in `platform/shared/claude/.claude/hooks/` are registered in
 | `commit-msg-guard.sh` | `PreToolUse` Bash, PowerShell | Refuses commit subjects that aren't lowercase conventional commits, and attribution trailers |
 | `worktree-guard.sh` | `PreToolUse` Bash, Edit, Write, MultiEdit, NotebookEdit | Refuses writes in a repo's main checkout |
 | `herdr-worktree.sh` | session, cwd and worktree events | Shows the worktree name on the Herdr pane |
+| `herdr-subagent.sh` | `SubagentStart`, `SubagentStop` | Shows each native subagent in Herdr as a read-only pane |
+
+## Native subagents in Herdr
+
+In a session running in an hc terminal, `herdr-subagent.sh` opens a terminal for each native
+subagent, nested under the session, named `<agent type>-<first 6 of its id>`. It runs the same
+script as `herdr-subagent.sh view <transcript>`, which follows the subagent's transcript in
+`<session>/subagents/agent-<id>.jsonl` and prints each tool call, its text and its final report.
+
+- `SubagentStop` fires at the end of every subagent turn, including a background subagent pausing
+  to wait on a shell or monitor, and `SubagentStart` fires again when it resumes. The only done
+  signal is the `SubagentHandback` call in the transcript, matched as
+  `"name":"SubagentHandback","input"` because the tool's definition is in the transcript too.
+- Start skips a subagent that has already handed back (a leftover monitor can wake it) or whose
+  viewer is still live. Stop does nothing until the handback, then kills and removes the viewer.
+- The viewer runs with `--no-notify`, or hc types an exit note into the session each time one ends.
+- Cleanup runs synchronously: a backgrounded `hc rm` is killed when the hook returns.
+- The pane is read-only. Steer a subagent through its session with `SendMessage`.
 
 ## One worktree per session
 
