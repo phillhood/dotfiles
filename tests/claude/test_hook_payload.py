@@ -4,7 +4,7 @@ import subprocess
 import unittest
 
 _HOOKS = pathlib.Path(__file__).resolve().parents[2] / "platform" / "shared" / "claude" / ".claude" / "hooks"
-_SCRIPTS = ["uv-python.sh", "commit-msg-guard.sh"]
+_SCRIPTS = ["uv-python.sh", "commit-msg-guard.sh", "worktree-guard.sh"]
 _MALFORMED = [
     "not json",
     '{"tool_name": "Bash", "tool_input": {"command": "python x.py"',

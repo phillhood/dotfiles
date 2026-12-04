@@ -116,9 +116,10 @@ writes the Claude hooks and statusline with CRLF, and bash fails on them with `$
 
 The `claude` package is shared as-is. Claude Code runs its hooks and statusline through Git Bash, so
 they need Git for Windows and `jq`. Windows `jq` writes CRLF, so the hooks and statusline strip `\r`
-from its output. The `PreToolUse` hooks match `Bash|PowerShell`, and both parse the PowerShell forms
-Claude writes: `@'...'@` here-string commit messages, backtick line continuations, the `&` call
-operator and `python.exe`.
+from its output. The `uv-python` and `commit-msg-guard` hooks match `Bash|PowerShell`, and both parse
+the PowerShell forms Claude writes: `@'...'@` here-string commit messages, backtick line
+continuations, the `&` call operator and `python.exe`. `worktree-guard` covers file edits everywhere
+but git commands only in Bash; a PowerShell `git commit` in a main checkout goes through.
 
 Merge the canonical settings into `~/.claude/settings.json` rather than copying them, keeping the
 live `permissions.allow` entries (`*` replaces arrays):
