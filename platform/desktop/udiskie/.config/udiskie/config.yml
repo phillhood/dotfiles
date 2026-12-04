@@ -1,0 +1,9 @@
+program_options:
+  tray: false
+  automount: true
+  notify: true
+  file_manager: nemo
+
+notification_actions:
+  device_mounted: [browse]
+  device_added: [mount]
