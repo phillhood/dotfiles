@@ -331,7 +331,7 @@
                     "pane": {
                       "header": {
                         "content": {
-                          "mod": "my-pane"
+                          "mod": "sheet-pane"
                         },
                         "height": 32,
                         "program_background": true
