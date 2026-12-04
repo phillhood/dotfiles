@@ -137,11 +137,30 @@ hl.window_rule({
 })
 
 hl.window_rule({
+	name = "herdr-work",
+	match = {
+		class = "^herdr-app-work$",
+	},
+	workspace = "101",
+})
+
+hl.window_rule({
 	name = "swappy-float",
 	match = {
 		class = "^swappy$",
 	},
 	float = true,
+})
+
+hl.window_rule({
+	name = "brave-extension-popup-float",
+	match = {
+		class = "^brave-[a-p]{32}-.*$",
+		initial_title = "^_crx_.*$",
+	},
+	float = true,
+	size = "400 640",
+	center = true,
 })
 
 -- Transparency overrides
