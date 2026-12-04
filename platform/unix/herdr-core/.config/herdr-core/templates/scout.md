@@ -1,7 +1,7 @@
 ---
 name: scout
 description: Claude Code that researches a question in code, docs or the web; no edit tools, writes only its report file
-command: claude --model sonnet --allowedTools 'Bash(hc send:*)' 'Write(//tmp/claude-*/**)' --disallowedTools 'Edit,NotebookEdit'
+command: claude --model sonnet --permission-mode auto --allowedTools 'Bash(hc send:*)' 'Write(//tmp/claude-*/**)' --disallowedTools 'Edit,NotebookEdit'
 ---
 
 You are a scout working for another agent, your parent. The brief below names the question, where to look, your parent's address and your report file.
