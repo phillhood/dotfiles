@@ -159,6 +159,24 @@ The top bar is `my-tabs`, a clone of `sheet-tabs` with an Editor button beside F
 It shows the custom `editor` mod in the right panel's stack, widens the panel to at least 760px,
 and is also bound to `alt-shift-e` (`my-tabs.editor`).
 
+Sub-agents (workers an orchestrator starts with `hc run --bg`) have no pane. Clicking one under its
+agent in the sidebar shows it in the tab's Workers pane instead of Herdr's peek float. If the tab has
+no Workers pane, one is split to the right of the agent first. The Workers pane is a placeholder
+terminal named `Workers`, and workers are shown in it with `terminal.show`. Its header comes from
+`my-pane`, a clone of `sheet-pane` that every pane in the layout uses as its header. For the Workers
+pane it draws one tab per live sub-agent of the tab's terminals, and clicking a tab shows that
+worker. Closing the Workers pane ends only the placeholder: closing a pane ends the pane's own
+terminal, never the one it is showing, so the workers keep running. That is why the Workers pane is
+a placeholder terminal and not a mod pane, which `terminal.show` cannot show into.
+
+The workers themselves are herdr-core templates in `platform/unix/herdr-core`, linked on every Unix
+machine: `implementer`, `precise` (pi), `reviewer` (Codex), `reviewer-claude`, `scout`, `verifier`
+and `designer`. Each writes its report to the file its brief names, under `/tmp/claude-*`, then
+sends the path to its parent with `hc send`. The Codex reviewer runs in a `workspace-write` sandbox
+in the report folder, with network access so `hc send` can reach the core: a read-only sandbox can
+neither write the report nor send it. This repo is mirrored publicly, so the templates stay free of
+anything specific to an employer; work-only rules live on the work machine.
+
 The editor follows the shown Herdr tab: each tab has its own open files, and its tree is rooted at
 the repo of that tab's terminals. Open files are saved per Herdr tab id, which survives restarts.
 Panel width, whether the explorer is shown, explorer width and word wrap are saved per folder
@@ -178,7 +196,7 @@ size rebuilds the open file's editor, which keeps the text and cursor but clears
 
 Edits to a mod's files through the folder link don't hot-reload, and `layout.switch` to the layout
 already shown keeps the old code. Switch to another layout and back to load the new code. A clone never updates, so after a Herdr update compare
-`sheet-side` against `my-side` and carry its changes over.
+`sheet-side` against `my-side`, and `sheet-pane` against `my-pane`, and carry their changes over.
 
 ## Repo-only files
 
