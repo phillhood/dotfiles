@@ -15,13 +15,14 @@ function score(path, q) {
   return s - p.length * 0.02;
 }
 
-export function fuzzy(files, query, limit = 60) {
+/** Best matches first. `boost(path)` adds to a match's score (recently changed files). */
+export function fuzzy(files, query, limit = 60, boost = () => 0) {
   const q = query.trim().toLowerCase().replace(/\s+/g, "");
   if (!q) return files.slice(0, limit);
   const out = [];
   for (const f of files) {
     const s = score(f, q);
-    if (s >= 0) out.push([s, f]);
+    if (s >= 0) out.push([s + boost(f), f]);
   }
   return out.sort((a, b) => b[0] - a[0]).slice(0, limit).map(([, f]) => f);
 }

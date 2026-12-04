@@ -1,12 +1,22 @@
 {
-  "zoom": 1.0,
+  "zoom": 1,
   "sounds": {
     "enabled": true
   },
   "font": "MesloLGS Nerd Font",
-  "font_size": 14.0,
+  "font_size": 14,
   "font_ligatures": false,
   "telemetry": false,
-  "minimum_contrast": 1.0,
-  "theme": "catppuccin-macchiato"
+  "minimum_contrast": 1,
+  "theme": "catppuccin-macchiato",
+  "layouts": {
+    "main": {
+      "pane_gaps": "4",
+      "sidebar_button": "hide"
+    },
+    "phill": {
+      "pane_gaps": "8",
+      "sidebar_button": "hide"
+    }
+  }
 }

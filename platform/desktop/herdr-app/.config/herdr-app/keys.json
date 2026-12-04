@@ -79,7 +79,7 @@
     "ctrl-shift-l": "layout.switch",
     "f2": "tab.rename",
     "shift-f2": "space.rename",
-    "alt-shift-e": "editor-button.toggle"
+    "alt-shift-e": "my-tabs.editor"
   },
   "mod:editor": {
     "ctrl-s": "editor.save",
@@ -88,7 +88,17 @@
     "ctrl-b": "editor.explorer",
     "ctrl-n": "editor.new",
     "ctrl-alt-o": "editor.vscode",
-    "ctrl-shift-v": "editor.preview"
+    "ctrl-shift-v": "editor.preview",
+    "ctrl-shift-f": "editor.search",
+    "ctrl-shift-a": "editor.send",
+    "ctrl-g": "editor.goto",
+    "alt-z": "editor.wrap",
+    "shift-alt-f": "editor.format",
+    "ctrl-shift-d": "editor.diff",
+    "ctrl-=": "editor.zoom_in",
+    "ctrl-+": "editor.zoom_in",
+    "ctrl--": "editor.zoom_out",
+    "ctrl-0": "editor.zoom_reset"
   },
   "terminal": {
     "ctrl-backspace": "send:\u0017",

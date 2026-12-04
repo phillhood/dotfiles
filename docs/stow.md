@@ -144,7 +144,41 @@ the work window, started with `HC_SESSION=work HERDR_APP_HOME=~/.config/herdr-ap
 HERDR_APP_ID=herdr-app-work` by `~/.config/hypr/scripts/herdr.sh` when the Hyprland profile is work.
 The separate herdr-core session keeps the work machines out of the personal window. The work
 home links keys, layout, theme and mods from the personal home and keeps its own `settings.json`,
-which differs only in `theme`. Change font or size in both.
+which differs only in `theme` and its saved layout choices. Change font or size in both.
+
+The `phill` layout is a clone of Herdr's `main` (0.1.20), so its Settings › Look options keep
+working. Its sidebar is `my-side`, a clone of `sheet-side` that adds an Icon choice to Space marks
+(the default). A space's icon is, in order: its name in `OVERRIDES` in `my-side/icons.js` (files in
+`my-side/icons/`), a repo's `.herdr/icon.svg` or `.png`, or the best `icon`/`favicon`/`logo` file
+within four levels of the repo root of the space's first terminal, found on the space's machine.
+Spaces with none show a letter. A space without an icon is looked at again every 30 seconds, one
+with an icon every 5 minutes. Found icons are copied to `<app home>/space-icons/`, which is not
+tracked.
+
+The top bar is `my-tabs`, a clone of `sheet-tabs` with an Editor button beside Files and Changes.
+It shows the custom `editor` mod in the right panel's stack, widens the panel to at least 760px,
+and is also bound to `alt-shift-e` (`my-tabs.editor`).
+
+The editor follows the shown Herdr tab: each tab has its own open files, and its tree is rooted at
+the repo of that tab's terminals. Open files are saved per Herdr tab id, which survives restarts.
+Panel width, whether the explorer is shown, explorer width and word wrap are saved per folder
+(machine and repo root), so tabs on the same repo share them. Both live in the editor's
+`localStorage`, kept separately in each app home. A preview tab
+(opened with a single click, shown underlined) is replaced by the next preview until it is edited
+or double-clicked, and only the active preview is restored. Clicking a file path in a terminal opens
+it in the editor at the clicked line: `editor/link.js` is a file link handler listed after
+`image-view` in the layout's `link_handlers`, so images still open in image-view and binaries,
+folders and missing files fall through to Herdr's default. Format (`shift-alt-f`) runs the project's
+formatter on the space's machine against a hidden copy beside the file, then applies the result as
+an undoable edit without saving: Biome when the repo has `biome.json`, else Prettier, then `gofmt`,
+`ruff`/`black`, `rustfmt`, `shfmt`, `taplo` and `stylua`. Formatters are not installed by this repo.
+In the editor, `ctrl-=`, `ctrl--` and `ctrl-0` (and Ctrl+scroll) change its text size, which is
+kept across workspaces; on an image they zoom instead, as does a plain scroll. Changing the text
+size rebuilds the open file's editor, which keeps the text and cursor but clears its undo history.
+
+Edits to a mod's files through the folder link don't hot-reload, and `layout.switch` to the layout
+already shown keeps the old code. Switch to another layout and back to load the new code. A clone never updates, so after a Herdr update compare
+`sheet-side` against `my-side` and carry its changes over.
 
 ## Repo-only files
 
