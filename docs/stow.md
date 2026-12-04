@@ -167,7 +167,10 @@ ancestor that has a pane. `<task>` is that ancestor's tab name, or the space nam
 unnamed, with any ` Workers N` suffix dropped so a worker's own sub-agents join the same tabs. A
 terminal labelled `herdr.space` and `herdr.tab` is adopted into that tab without taking focus. A new
 tab starts with a placeholder terminal, because `tab.new` always makes one; its pane closes as soon
-as a worker lands beside it, or after ten seconds with nothing on the way. Each sub-agent is placed
+as a worker lands beside it, or after ten seconds with nothing on the way. Adopting a terminal halves the last pane, so once a workers tab's panes
+settle, the mod sets them to equal weights in core's `herdr-app` document with `doc.get` and a
+versioned `doc.set`, since no command sizes panes by weight. That happens again only when a worker
+comes or goes, so a resize by hand holds until then. Each sub-agent is placed
 once per app start, so a worker sent back with `terminal.park` stays parked until the app restarts.
 Sub-agents on other machines are left alone. Closing a workers tab ends the workers in it.
 

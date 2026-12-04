@@ -1,4 +1,4 @@
-import { panes, spaces, terminals, hc, run } from "herdr";
+import { panes, spaces, terminals, exec, hc, run } from "herdr";
 
 const PER_TAB = 3;
 const HOLDER = ["sh", "-c", ": herdr-workers; exec sleep infinity"];
@@ -8,6 +8,8 @@ const OPEN_GRACE = 5000;
 const pending = new Map();
 const opening = new Map();
 const handled = new Set();
+const evened = new Map();
+let evening = false;
 
 const isHolder = k => Boolean(k?.argv?.includes(HOLDER[2]));
 const escape = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -20,6 +22,49 @@ function leadPane(start, byAddress, paneOf) {
     if (pane && !isHolder(k)) return pane;
   }
   return null;
+}
+
+async function core(method, params) {
+  const request = JSON.stringify({ jsonrpc: "2.0", id: "1", method, params });
+  const r = await exec("sh", ["-c", 'printf "%s\\n" "$1" | hc connect', "sh", request], { timeout: 5000 });
+  const reply = JSON.parse(r.stdout.split("\n").find(line => line.trim()) ?? "{}");
+  if (reply.error || !reply.result) throw new Error(reply.error?.message ?? "no reply from herdr-core");
+  return reply.result;
+}
+
+async function evenOut(ids) {
+  const doc = await core("doc.get", { name: "herdr-app" });
+  let changed = false;
+  for (const space of doc.value?.spaces ?? []) for (const tab of space.tabs ?? []) {
+    const kids = tab.root?.children;
+    if (!ids.has(tab.id) || !kids?.length) continue;
+    const weight = 1 / kids.length;
+    for (const kid of kids) {
+      if (kid.size?.weight === weight) continue;
+      kid.size = { ...kid.size, weight };
+      changed = true;
+    }
+  }
+  if (changed) await core("doc.set", { name: "herdr-app", value: doc.value, version: doc.version });
+}
+
+function evenTabs(tabs, list, byAddress) {
+  if (evening) return;
+  const due = new Map();
+  for (const tab of tabs) {
+    if (!/ Workers \d+$/.test(tab.name) || [...pending.values()].includes(tab.id)) continue;
+    const here = list.filter(p => p.tab === tab.id);
+    if (!here.length || here.some(p => isHolder(byAddress.get(p.terminal)))) continue;
+    const shape = here.map(p => p.pane).sort().join(" ");
+    if (evened.get(tab.id) !== shape) due.set(tab.id, shape);
+  }
+  for (const id of evened.keys()) if (!tabs.some(t => t.id === id)) evened.delete(id);
+  if (!due.size) return;
+  evening = true;
+  evenOut(new Set(due.keys()))
+    .then(() => { for (const [id, shape] of due) evened.set(id, shape); })
+    .catch(() => {})
+    .finally(() => { evening = false; });
 }
 
 function taskName(tab, space) {
@@ -81,4 +126,6 @@ export function placeWorkers() {
       .then(r => { if (r.code !== 0) pending.delete(k.address); })
       .catch(() => pending.delete(k.address));
   }
+
+  evenTabs(tabs, list, byAddress);
 }
