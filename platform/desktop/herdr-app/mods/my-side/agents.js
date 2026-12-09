@@ -259,7 +259,7 @@ export class AgentList {
       .when(Boolean(workers), el => el.cursor_pointer().hover(s => s.bg(t.hover).text_color(t.foreground))
         .on_click(() => run("tab.select", { id: workers.tab })))
       .child(div().self_stretch().w(9).mr(4).flex_none().when(!first, el => el.border_l(1.5).border_color(t.input)))
-      .child(div().truncate().child(workers ? `Workers ${workers.n}` : "Not shown"));
+      .child(div().truncate().child(workers ? workers.name : "Not shown"));
   }
 
   rows(t, rail) {
@@ -286,7 +286,7 @@ export class AgentList {
     const workersOf = k => {
       const tab = paneTab.get(k.address);
       const n = / Workers (\d+)$/.exec(tabNames.get(tab) ?? "")?.[1];
-      return n ? { tab, n: Number(n) } : null;
+      return n ? { tab, n: Number(n), name: tabNames.get(tab) } : null;
     };
     const tree = (parent, lead = []) => {
       const members = (families.get(parent) ?? []).map(k => ({ k, workers: workersOf(k) }))

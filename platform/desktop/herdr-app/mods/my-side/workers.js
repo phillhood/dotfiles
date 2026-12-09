@@ -11,6 +11,7 @@ const opening = new Map();
 const handled = new Set();
 const evened = new Map();
 const owners = new Map();
+const renamed = new Set();
 let evening = false;
 
 const isHolder = k => Boolean(k?.argv?.includes(HOLDER[2]));
@@ -102,9 +103,26 @@ function arrangeTabs(tabs, list, byAddress) {
     .finally(() => { evening = false; });
 }
 
+const WORKERS = /^(.*) Workers (\d+)$/;
+const prefixFor = (name, space) => /^[^\p{L}\p{N}]*([A-Z][A-Z0-9]*-\d+)(?![\w-])/u.exec(name)?.[1] ?? space.name;
+
 function taskName(tab, space) {
-  const name = tab.named ? tab.name : space.name;
-  return name.replace(/ Workers \d+$/, "");
+  return prefixFor(tab.named ? tab.name.replace(/ Workers \d+$/, "") : space.name, space);
+}
+
+function renameOld(tabs) {
+  for (const tab of tabs) {
+    const m = WORKERS.exec(tab.name);
+    if (!m || renamed.has(tab.id)) continue;
+    const prefix = prefixFor(m[1], tab.space);
+    if (prefix === m[1]) continue;
+    renamed.add(tab.id);
+    const taken = new Set(tabs.filter(t => t.space.id === tab.space.id).map(t => t.name));
+    let n = Number(m[2]);
+    if (taken.has(`${prefix} Workers ${n}`)) for (n = 1; taken.has(`${prefix} Workers ${n}`) || opening.has(`${prefix} Workers ${n}`); n++);
+    tab.name = `${prefix} Workers ${n}`;
+    run("tab.rename", { id: tab.id, name: tab.name });
+  }
 }
 
 export function placeWorkers() {
@@ -124,6 +142,7 @@ export function placeWorkers() {
   }
 
   for (const id of owners.keys()) if (!tabs.some(t => t.id === id)) owners.delete(id);
+  renameOld(tabs);
 
   const waiting = tab => [...pending.values()].filter(id => id === tab).length;
   const counts = k => !isHolder(k) && !isService(k);
@@ -157,7 +176,10 @@ export function placeWorkers() {
     const home = lead && tabs.find(t => t.id === lead.tab);
     if (!home) continue;
     const root = rootOf(k, byAddress);
-    const task = taskName(home, home.space);
+    const first = list.find(p => p.tab === home.id && p.terminal);
+    const task = WORKERS.test(home.name) || first?.pane === lead.pane
+      ? taskName(home, home.space)
+      : prefixFor(lead.name ?? lead.title ?? "", home.space);
     const pattern = new RegExp(`^${escape(task)} Workers (\\d+)$`);
     const named = tabs.filter(t => t.space.id === home.space.id && pattern.test(t.name))
       .map(t => ({ tab: t, n: Number(pattern.exec(t.name)[1]) }))

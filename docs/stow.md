@@ -163,8 +163,9 @@ Sub-agents (workers an orchestrator starts with `hc run --bg`) start with no pan
 only show them in its peek float. `my-side/workers.js` gives each one a pane instead: once a second
 the agent list looks for live sub-agents without a pane and labels each into a background tab named
 `<task> Workers 1`, `<task> Workers 2` and so on, three panes to a tab, in the space of its nearest
-ancestor that has a pane. `<task>` is that ancestor's tab name, or the space name when the tab is
-unnamed, with any ` Workers N` suffix dropped so a worker's own sub-agents join the same tabs. A
+ancestor that has a pane. `<task>` is the ticket key that ancestor's tab name starts with
+(`PAU-65 Workers 1`), or else the space name (`pault Workers 1`), so a worker's own sub-agents join
+the same tabs. Workers tabs named the older way, after the whole tab name, are renamed to match. A
 terminal labelled `herdr.space` and `herdr.tab` is adopted into that tab without taking focus. A new
 tab starts with a placeholder terminal, because `tab.new` always makes one; its pane closes as soon
 as a worker lands beside it, or after ten seconds with nothing on the way. A sub-agent with no
