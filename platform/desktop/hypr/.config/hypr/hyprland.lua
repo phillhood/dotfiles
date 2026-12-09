@@ -129,7 +129,7 @@ hl.window_rule({
 hl.window_rule({
 	name = "wow-fullscreen",
 	match = {
-		class = "steam_app_default",
+		class = "^(steam_app_default|.*\\.exe)$",
 		title = "^World of Warcraft$",
 	},
 	workspace = "10 silent",
@@ -185,7 +185,7 @@ hl.window_rule({
 })
 
 hl.window_rule({
-	match = { class = "^steam_app_default$" },
+	match = { class = "^(steam_app_default|.*\\.exe)$" },
 	opacity = "1.0 override",
 })
 
@@ -664,10 +664,14 @@ end
 
 hl.bind(mod2 .. " + G", grab_rogue_windows)
 
+local function is_wine_window(w)
+	return w.class == "steam_app_default" or (w.class or ""):match("%.exe$") ~= nil
+end
+
 local function jump_to_game()
 	local battlenet
 	for _, w in ipairs(hl.get_windows()) do
-		if w.class == "steam_app_default" then
+		if is_wine_window(w) then
 			if w.title == "World of Warcraft" then
 				hl.dispatch(hl.dsp.focus({ window = w }))
 				return
@@ -682,7 +686,7 @@ local function jump_to_game()
 end
 
 hl.on("window.open", function(w)
-	if w and w.class == "steam_app_default" and w.title == "World of Warcraft" then
+	if w and is_wine_window(w) and w.title == "World of Warcraft" then
 		set_profile("home", function()
 			hl.dispatch(hl.dsp.focus({ window = w }))
 		end)

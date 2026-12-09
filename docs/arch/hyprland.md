@@ -57,8 +57,13 @@ and dismissed them instantly; an exact class match cannot.
 
 ### WoW and Battle.net
 
-Both run under Wine/Proton with class `steam_app_default` — only the title
-tells them apart, so every rule and window lookup must match on title too.
+Both run under Wine/Proton, and only the title tells them apart, so every rule
+and window lookup must match on title too. The class depends on the Proton
+version: GE-Proton 10 gives every window `steam_app_default`, while GE-Proton 11
+uses the lowercased exe name (`wow.exe`, `battle.net.exe`). Rules match
+`^(steam_app_default|.*\.exe)$` and the Lua lookups use `is_wine_window`, so
+both work. A rule matching only one of them silently stops applying when Proton
+changes: WoW then opens on the active workspace, not fullscreen.
 
 - `wow-fullscreen` forces real fullscreen on `^World of Warcraft$` so it gets
   the whole monitor rather than the tiled usable area (shrunk by waybar's
@@ -88,7 +93,7 @@ tells them apart, so every rule and window lookup must match on title too.
   recovery key.
 - `SUPER+V` (float) no-ops on WoW: it manages its own windowed-fullscreen, and
   floating it makes it fight the compositor and snap or break.
-- The whole `steam_app_default` class carries `opacity = "1.0 override"`.
+- Every Wine window class carries `opacity = "1.0 override"`.
   HyprMod sets active and inactive opacity to 0.95 globally, which showed
   through WoW whenever it was not fullscreen.
 - `SUPER+grave` focuses WoW if running, else the Battle.net window (by object,
