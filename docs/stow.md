@@ -167,10 +167,16 @@ ancestor that has a pane. `<task>` is that ancestor's tab name, or the space nam
 unnamed, with any ` Workers N` suffix dropped so a worker's own sub-agents join the same tabs. A
 terminal labelled `herdr.space` and `herdr.tab` is adopted into that tab without taking focus. A new
 tab starts with a placeholder terminal, because `tab.new` always makes one; its pane closes as soon
-as a worker lands beside it, or after ten seconds with nothing on the way. Adopting a terminal halves the last pane, so once a workers tab's panes
-settle, the mod sets them to equal weights in core's `herdr-app` document with `doc.get` and a
-versioned `doc.set`, since no command sizes panes by weight. That happens again only when a worker
-comes or goes, so a resize by hand holds until then. Each sub-agent is placed
+as a worker lands beside it, or after ten seconds with nothing on the way. A sub-agent with no
+template, no agent status and no agent program, such as a `preview-*` dev server, is a service: it
+joins one of its orchestrator's workers tabs whatever that tab holds, and does not count toward the
+three. Adopting a terminal halves the last pane, so once a workers tab's panes settle, the mod
+rewrites the tab's tree in core's `herdr-app` document with `doc.get` and a versioned `doc.set`,
+since no command sizes panes by weight: agents and any pane opened by hand share the top row
+evenly, and services sit in a full-width strip a quarter high underneath. That happens again only
+when a sub-agent comes or goes, so a resize or split by hand holds until then. In the sidebar, an
+orchestrator whose sub-agents span more than one workers tab shows a `Workers N` heading over each
+tab's group, and clicking one shows that tab. Each sub-agent is placed
 once per app start, so a worker sent back with `terminal.park` stays parked until the app restarts.
 Sub-agents on other machines are left alone. Closing a workers tab ends the workers in it.
 

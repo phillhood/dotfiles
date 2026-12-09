@@ -253,6 +253,15 @@ export class AgentList {
       .child(mark(t, status, byPriority));
   }
 
+  groupRow(t, parent, workers, first) {
+    return h_flex().id(`workers-${parent}-${workers?.n ?? "none"}`).h(20).pl(28).pr(8).rounded(5).flex_none().items_center()
+      .text_size(10.5).text_color(t.dim)
+      .when(Boolean(workers), el => el.cursor_pointer().hover(s => s.bg(t.hover).text_color(t.foreground))
+        .on_click(() => run("tab.select", { id: workers.tab })))
+      .child(div().self_stretch().w(9).mr(4).flex_none().when(!first, el => el.border_l(1.5).border_color(t.input)))
+      .child(div().truncate().child(workers ? `Workers ${workers.n}` : "Not shown"));
+  }
+
   rows(t, rail) {
     const all = terminals();
     if (this.persist) this.restorePins(all);
@@ -272,12 +281,20 @@ export class AgentList {
       if (!families.has(k.parent)) families.set(k.parent, []);
       families.get(k.parent).push(k);
     }
+    const paneTab = new Map(panes().filter(p => p.terminal).map(p => [p.terminal, p.tab]));
+    const tabNames = new Map(spaces().flatMap(s => s.tabs).map(tab => [tab.id, tab.name]));
+    const workersOf = k => {
+      const tab = paneTab.get(k.address);
+      const n = / Workers (\d+)$/.exec(tabNames.get(tab) ?? "")?.[1];
+      return n ? { tab, n: Number(n) } : null;
+    };
     const tree = (parent, lead = []) => {
-      const members = families.get(parent) ?? [];
-      return members.flatMap((k, i) => {
+      const members = (families.get(parent) ?? []).map(k => ({ k, workers: workersOf(k) }))
+        .sort((a, b) => (a.workers?.n ?? Infinity) - (b.workers?.n ?? Infinity));
+      return members.flatMap(({ k, workers }, i) => {
         const last = i === members.length - 1;
         const status = listed.get(k.address) ?? (k.status === "error" ? "blocked" : k.status === "done" ? "idle" : k.status);
-        return [{ terminal: k, status, lines: [...lead, last ? "└" : "├"] }, ...tree(k.address, [...lead, last ? "" : "│"])];
+        return [{ terminal: k, status, workers, lines: [...lead, last ? "└" : "├"] }, ...tree(k.address, [...lead, last ? "" : "│"])];
       });
     };
     const helpers = new Map(list.map(a => [a.address, tree(a.address)]));
@@ -346,8 +363,16 @@ export class AgentList {
         const forced = kids.some(k => k.status === "blocked");
         // Until the person chooses, the layout's option decides; a helper that needs you always shows.
         const folded = (choices[a.address] ?? layoutOptions().helpers === "folded") && !forced;
-        return [this.row(t, a, titles.get(a.address), kids, now, byPriority, folded, forced),
-          ...(folded ? [] : kids.map(k => this.subRow(t, a.address, k, shown, listed, byPriority)))];
+        const firsts = kids.filter(k => k.lines.length === 1);
+        const split = new Set(firsts.map(k => k.workers?.n ?? null)).size > 1;
+        let group;
+        const kidRows = kids.flatMap(k => {
+          if (k.lines.length !== 1 || !split || (k.workers?.n ?? null) === group) return [this.subRow(t, a.address, k, shown, listed, byPriority)];
+          const first = group === undefined;
+          group = k.workers?.n ?? null;
+          return [this.groupRow(t, a.address, k.workers, first), this.subRow(t, a.address, k, shown, listed, byPriority)];
+        });
+        return [this.row(t, a, titles.get(a.address), kids, now, byPriority, folded, forced), ...(folded ? [] : kidRows)];
       }) : [])];
     });
   }
