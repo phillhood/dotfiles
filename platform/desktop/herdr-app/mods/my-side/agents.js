@@ -364,7 +364,7 @@ export class AgentList {
         // Until the person chooses, the layout's option decides; a helper that needs you always shows.
         const folded = (choices[a.address] ?? layoutOptions().helpers === "folded") && !forced;
         const firsts = kids.filter(k => k.lines.length === 1);
-        const split = new Set(firsts.map(k => k.workers?.n ?? null)).size > 1;
+        const split = new Set(firsts.map(k => k.workers?.n ?? null)).size > 1 || firsts.some(k => k.workers);
         let group;
         const kidRows = kids.flatMap(k => {
           if (k.lines.length !== 1 || !split || (k.workers?.n ?? null) === group) return [this.subRow(t, a.address, k, shown, listed, byPriority)];
