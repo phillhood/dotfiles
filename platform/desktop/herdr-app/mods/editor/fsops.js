@@ -158,11 +158,11 @@ web() {
   while :; do
     { [ -e "$dir/biome.json" ] || [ -e "$dir/biome.jsonc" ]; } && cfg=1
     if [ -n "$cfg" ] && [ -x "$dir/node_modules/.bin/biome" ]; then cd "$dir" && run biome node_modules/.bin/biome format --stdin-file-path="$real"; fi
-    if [ -x "$dir/node_modules/.bin/prettier" ]; then cd "$dir" && run prettier node_modules/.bin/prettier --stdin-filepath "$real"; fi
+    if [ -x "$dir/node_modules/.bin/prettier" ]; then cd "$dir" && run prettier node_modules/.bin/prettier --ignore-path /dev/null --stdin-filepath "$real"; fi
     [ "$dir" = / ] && break
     dir=$(dirname "$dir")
   done
-  has prettier && run prettier prettier --stdin-filepath "$real"
+  has prettier && run prettier prettier --ignore-path /dev/null --stdin-filepath "$real"
   has biome && run biome biome format --stdin-file-path="$real"
   exit 97
 }
