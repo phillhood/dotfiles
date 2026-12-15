@@ -48,6 +48,10 @@ repo. It finds the repo from the file path after resolving symlinks (so editing 
 the command, scoped to its subshell. Heredoc bodies and comments are not read as commands. A
 directory it cannot resolve, such as one in a variable or `cd -`, is let through.
 
+A repo can opt out with `git config claude.allowMainCheckout true`, run in that clone. It is local
+config rather than a tracked file, so a cloned repo cannot switch the guard off for itself, and each
+machine opts in on its own.
+
 The flow: `EnterWorktree` (or `git worktree add .claude/worktrees/<name> -b <name> origin/main`), work
 and commit there, then either open a PR from the branch or, in repos that commit straight to main,
 `git rebase origin/main` and `git push origin HEAD:main`. Back in the main checkout,

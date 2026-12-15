@@ -18,6 +18,7 @@ main_checkout() {
   [ "$git_dir" = "$common_dir" ] || return 1
   [ "$(git -C "$dir" rev-parse --is-bare-repository 2>/dev/null)" = "false" ] || return 1
   git -C "$dir" rev-parse --verify -q HEAD >/dev/null || return 1
+  [ "$(git -C "$dir" config --bool claude.allowMainCheckout 2>/dev/null)" = "true" ] && return 1
   return 0
 }
 

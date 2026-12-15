@@ -114,6 +114,13 @@ class TestWorktreeGuard(unittest.TestCase):
             with self.subTest(cmd=cmd):
                 self.assertAllowed(self.run_hook("Bash", {"command": cmd}, self.main))
 
+    def test_repo_opted_out_by_git_config_is_allowed(self):
+        git(self.main, "config", "claude.allowMainCheckout", "true")
+        self.assertAllowed(self.run_hook("Edit", {"file_path": str(self.main / "a.txt")}, self.main))
+        self.assertAllowed(self.run_hook("Bash", {"command": "git commit -am 'fix: x'"}, self.main))
+        git(self.main, "config", "claude.allowMainCheckout", "false")
+        self.assertRefused(self.run_hook("Edit", {"file_path": str(self.main / "a.txt")}, self.main))
+
     def test_writing_git_in_worktree_is_allowed(self):
         for cmd in ("git commit -m 'fix: x'", "git push origin HEAD:main", "git rebase origin/main"):
             with self.subTest(cmd=cmd):
