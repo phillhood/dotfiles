@@ -166,8 +166,36 @@ web() {
   has biome && run biome biome format --stdin-file-path="$real"
   exit 97
 }
+php_fmt() {
+  plugin="$HOME/.local/share/prettier-plugins/node_modules/@prettier/plugin-php/src/index.mjs"
+  [ -e "$plugin" ] && has prettier && cd "$(dirname "$real")" && run prettier prettier --ignore-path /dev/null --plugin "$plugin" --stdin-filepath "$real"
+  exit 97
+}
+cs_fmt() {
+  if [ -z "$DOTNET_ROOT" ] && [ -x "$HOME/.dotnet/dotnet" ]; then export DOTNET_ROOT="$HOME/.dotnet"; fi
+  [ -n "$DOTNET_ROOT" ] && PATH="$DOTNET_ROOT:$PATH"
+  PATH="$PATH:$HOME/.dotnet/tools"
+  dir=$(dirname "$real")
+  while :; do
+    for m in "$dir/.config/dotnet-tools.json" "$dir/dotnet-tools.json"; do
+      [ -e "$m" ] && grep -q '"csharpier"' "$m" || continue
+      cd "$dir" || continue
+      grep -A3 '"csharpier"' "$m" | grep -q '"version": *"0\\.' && run csharpier dotnet csharpier --write-stdout
+      run csharpier dotnet csharpier format --write-stdout --stdin-path "$real"
+    done
+    [ "$dir" = / ] && break
+    dir=$(dirname "$dir")
+  done
+  has csharpier && run csharpier csharpier format --write-stdout --stdin-path "$real"
+  exit 97
+}
 case "$ext" in
   js|jsx|ts|tsx|mjs|cjs|mts|cts|json|jsonc|css|scss|less|md|mdx|yaml|yml|html|htm|vue|svelte|graphql) web ;;
+  php) php_fmt ;;
+  cs) cs_fmt ;;
+  c|h|cc|cpp|cxx|hpp|hh|hxx|cu|cuh|proto) has clang-format && run clang-format clang-format --assume-filename="$real" ;;
+  tf|tfvars|hcl) has tofu && run tofu tofu fmt -
+      has terraform && run terraform terraform fmt - ;;
   go) has gofmt && run gofmt gofmt ;;
   py) has ruff && run ruff ruff format --stdin-filename "$real" -
       has black && run black black -q --stdin-filename "$real" - ;;

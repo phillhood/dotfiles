@@ -200,8 +200,15 @@ it in the editor at the clicked line: `editor/link.js` is a file link handler li
 `image-view` in the layout's `link_handlers`, so images still open in image-view and binaries,
 folders and missing files fall through to Herdr's default. Format (`shift-alt-f`) runs the project's
 formatter on the space's machine against a hidden copy beside the file, then applies the result as
-an undoable edit without saving: Biome when the repo has `biome.json`, else Prettier, then `gofmt`,
-`ruff`/`black`, `rustfmt`, `shfmt`, `taplo` and `stylua`. Formatters are not installed by this repo.
+an undoable edit without saving. The formatter reads the copy under the file's real path, so the
+project's config applies, but ignore files do not: an explicit format always formats. Web files use
+the nearest `node_modules` above the file (Biome where a `biome.json` is found, else Prettier), then
+a global Prettier or Biome. Other types use `gofmt`, `ruff`/`black`, `rustfmt`, `shfmt`, `taplo`,
+`stylua`, `clang-format` (C, C++, CUDA, proto), `tofu`/`terraform fmt` (`.tf`, `.tfvars`, `.hcl`),
+CSharpier (pinned in a `dotnet-tools.json`, else the global tool, preferring the SDK in `~/.dotnet`)
+and, for PHP, the global Prettier with `@prettier/plugin-php` installed under
+`~/.local/share/prettier-plugins` (`npm install --prefix ~/.local/share/prettier-plugins
+@prettier/plugin-php`). Formatters are not installed by this repo.
 In the editor, `ctrl-=`, `ctrl--` and `ctrl-0` (and Ctrl+scroll) change its text size, which is
 kept across workspaces; on an image they zoom instead, as does a plain scroll. Changing the text
 size rebuilds the open file's editor, which keeps the text and cursor but clears its undo history.
