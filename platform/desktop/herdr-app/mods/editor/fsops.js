@@ -150,47 +150,60 @@ export async function search(root, query, on) {
   return out;
 }
 
-const FORMAT = `f="$1"; ext="$2"; local_bin() { [ -x "node_modules/.bin/$1" ]; }
+const FORMAT = `in="$1"; out="$2"; real="$3"; ext="$4"
+has() { command -v "$1" >/dev/null 2>&1; }
+run() { tool="$1"; shift; "$@" < "$in" > "$out" && echo "$tool"; exit; }
+web() {
+  dir=$(dirname "$real"); cfg=
+  while :; do
+    { [ -e "$dir/biome.json" ] || [ -e "$dir/biome.jsonc" ]; } && cfg=1
+    if [ -n "$cfg" ] && [ -x "$dir/node_modules/.bin/biome" ]; then cd "$dir" && run biome node_modules/.bin/biome format --stdin-file-path="$real"; fi
+    if [ -x "$dir/node_modules/.bin/prettier" ]; then cd "$dir" && run prettier node_modules/.bin/prettier --stdin-filepath "$real"; fi
+    [ "$dir" = / ] && break
+    dir=$(dirname "$dir")
+  done
+  has prettier && run prettier prettier --stdin-filepath "$real"
+  has biome && run biome biome format --stdin-file-path="$real"
+  exit 97
+}
 case "$ext" in
-  js|jsx|ts|tsx|mjs|cjs|mts|cts|json|jsonc|css|scss|less|md|mdx|yaml|yml|html|htm|vue|svelte|graphql)
-    if local_bin biome && { [ -e biome.json ] || [ -e biome.jsonc ]; }; then node_modules/.bin/biome format --write "$f" >&2 && echo biome
-    elif local_bin prettier; then node_modules/.bin/prettier --write "$f" >&2 && echo prettier
-    elif command -v prettier >/dev/null 2>&1; then prettier --write "$f" >&2 && echo prettier
-    elif command -v biome >/dev/null 2>&1; then biome format --write "$f" >&2 && echo biome
-    else exit 127; fi ;;
-  go) command -v gofmt >/dev/null 2>&1 || exit 127; gofmt -w "$f" >&2 && echo gofmt ;;
-  py) if command -v ruff >/dev/null 2>&1; then ruff format -q "$f" >&2 && echo ruff
-      elif command -v black >/dev/null 2>&1; then black -q "$f" >&2 && echo black; else exit 127; fi ;;
-  rs) command -v rustfmt >/dev/null 2>&1 || exit 127; rustfmt --edition 2021 "$f" >&2 && echo rustfmt ;;
-  sh|bash) command -v shfmt >/dev/null 2>&1 || exit 127; shfmt -w "$f" >&2 && echo shfmt ;;
-  toml) command -v taplo >/dev/null 2>&1 || exit 127; taplo fmt "$f" >&2 && echo taplo ;;
-  lua) command -v stylua >/dev/null 2>&1 || exit 127; stylua "$f" >&2 && echo stylua ;;
-  *) exit 126 ;;
-esac`;
+  js|jsx|ts|tsx|mjs|cjs|mts|cts|json|jsonc|css|scss|less|md|mdx|yaml|yml|html|htm|vue|svelte|graphql) web ;;
+  go) has gofmt && run gofmt gofmt ;;
+  py) has ruff && run ruff ruff format --stdin-filename "$real" -
+      has black && run black black -q --stdin-filename "$real" - ;;
+  rs) has rustfmt && run rustfmt rustfmt --edition 2021 ;;
+  sh|bash) has shfmt && run shfmt shfmt --filename "$real" ;;
+  toml) has taplo && run taplo taplo fmt --stdin-filepath "$real" - ;;
+  lua) has stylua && run stylua stylua --stdin-filepath "$real" - ;;
+  *) exit 96 ;;
+esac
+exit 97`;
 
 /**
- * Formats `text` as the file at `abs` with the project's formatter, run on the file's machine
- * from `root` (so project config and node_modules apply). Works on a hidden temp copy beside
- * the file; the file itself is untouched.
+ * Formats `text` as the file at `abs` with the project's formatter, run on the file's machine.
+ * The nearest node_modules above the file supplies biome or prettier, and every formatter sees
+ * the text under the file's real path, so its config, parser and ignore rules apply. Works on
+ * hidden temp files beside the file; the file itself is untouched.
  * @returns {Promise<{ text: string, tool: string }>}
  * @throws {Error} when no formatter fits the file type or none is installed, or it fails.
  */
 export async function format(abs, text, root, on) {
   const name = abs.slice(abs.lastIndexOf("/") + 1);
   const ext = name.includes(".") ? name.split(".").pop().toLowerCase() : "";
-  const tmp = `${abs.slice(0, abs.lastIndexOf("/"))}/.${name}.herdr-fmt.${ext || "txt"}`;
-  await sh('rm -f -- "$1"', [tmp], on);
+  const tmp = `${abs.slice(0, abs.lastIndexOf("/"))}/.${name}.herdr-fmt`;
+  const res = `${tmp}.out`;
+  await sh('rm -f -- "$1" "$2"', [tmp, res], on);
   await writeFile(tmp, text, null, on);
   try {
-    const r = await exec("sh", ["-c", FORMAT, "editor", tmp, ext], { cwd: root, on, timeout: 60000 });
-    if (r.code === 126) throw new Error(`No formatter for .${ext || name} files`);
-    if (r.code === 127) throw new Error(`No formatter installed for .${ext || name} files`);
+    const r = await exec("sh", ["-c", FORMAT, "editor", tmp, res, abs, ext], { cwd: root, on, timeout: 60000 });
+    if (r.code === 96) throw new Error(`No formatter for .${ext || name} files`);
+    if (r.code === 97) throw new Error(`No formatter installed for .${ext || name} files`);
     if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").slice(-3).join(" ") || "The formatter failed");
-    const out = await readTextFile(tmp, { on });
-    if (out === null) throw new Error("The formatter removed the file");
-    return { text: out, tool: r.stdout.trim().split("\n").pop() || "formatter" };
+    const out = await readTextFile(res, { on });
+    if (!out && text) throw new Error("The formatter returned nothing");
+    return { text: out ?? "", tool: r.stdout.trim().split("\n").pop() || "formatter" };
   } finally {
-    await sh('rm -f -- "$1"', [tmp], on).catch(() => null);
+    await sh('rm -f -- "$1" "$2"', [tmp, res], on).catch(() => null);
   }
 }
 
