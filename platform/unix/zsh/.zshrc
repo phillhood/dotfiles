@@ -19,7 +19,7 @@ fi
 [ -r "$os_utils" ] && source "$os_utils"
 unset os_utils
 
-export PATH="$HOME/.local/bin:$PATH"
+export PATH="$HOME/.local/bin:$HOME/go/bin:$PATH"
 
 # ---- zinit (plugin manager) ----
 ZINIT_HOME="${XDG_DATA_HOME:-${HOME}/.local/share}/zinit/zinit.git"
