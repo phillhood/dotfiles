@@ -17,6 +17,8 @@ let evening = false;
 const isHolder = k => Boolean(k?.argv?.includes(HOLDER[2]));
 export const isService = k => Boolean(k) && !isHolder(k) && !k.template && !k.status && !k.program?.agent
   && !k.argv?.some(a => String(a).includes("herdr-subagent"));
+const machineOf = address => address.includes("/") ? address.slice(0, address.indexOf("/")) : null;
+const localId = id => id.slice(id.indexOf("/") + 1);
 const escape = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 function rootOf(k, byAddress) {
@@ -131,8 +133,7 @@ export function placeWorkers() {
   const byAddress = new Map(live.map(k => [k.address, k]));
   const list = panes();
   const paneOf = new Map(list.filter(p => p.terminal).map(p => [p.terminal, p]));
-  const local = spaces().filter(s => !s.machine);
-  const tabs = local.flatMap(s => s.tabs.map(t => ({ ...t, space: s })));
+  const tabs = spaces().flatMap(s => s.tabs.map(t => ({ ...t, space: s })));
 
   for (const [address] of pending) if (!byAddress.has(address) || paneOf.has(address)) pending.delete(address);
   for (const [name, o] of opening) {
@@ -170,11 +171,11 @@ export function placeWorkers() {
   }
 
   for (const k of live) {
-    if (!k.parent || isHolder(k) || k.address.includes("/") || handled.has(k.address)) continue;
+    if (!k.parent || isHolder(k) || handled.has(k.address)) continue;
     if (paneOf.has(k.address) || k.labels?.["herdr.tab"]) { handled.add(k.address); continue; }
     const lead = leadPane(byAddress.get(k.parent), byAddress, paneOf);
     const home = lead && tabs.find(t => t.id === lead.tab);
-    if (!home) continue;
+    if (!home || (home.space.machine ?? null) !== machineOf(k.address)) continue;
     const root = rootOf(k, byAddress);
     const first = list.find(p => p.tab === home.id && p.terminal);
     const task = WORKERS.test(home.name) || first?.pane === lead.pane
@@ -203,10 +204,10 @@ export function placeWorkers() {
     handled.add(k.address);
     pending.set(k.address, target.id);
     occupy(target.id, k.address);
-    hc(["label", k.address, `herdr.space=${target.space.id}`, `herdr.tab=${target.id}`])
+    hc(["label", k.address, `herdr.space=${localId(target.space.id)}`, `herdr.tab=${localId(target.id)}`])
       .then(r => { if (r.code !== 0) pending.delete(k.address); })
       .catch(() => pending.delete(k.address));
   }
 
-  arrangeTabs(tabs, list, byAddress);
+  arrangeTabs(tabs.filter(t => !t.space.machine), list, byAddress);
 }
