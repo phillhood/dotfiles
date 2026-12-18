@@ -4,6 +4,7 @@ import { agents, terminals, panes, focused, spaces, hc, run, shared, setAgentOrd
 import { iconOf, iconMark, place } from "./spaces.js";
 import { iconVersion } from "./icons.js";
 import { placeWorkers } from "./workers.js";
+import { machineLabel } from "./sidebar.js";
 
 const rank = { blocked: 4, done: 3, working: 2, idle: 1 };
 const urgency = status => rank[status] ?? 0;
@@ -202,7 +203,7 @@ export class AgentList {
       cx.notify();
     };
     const duration = age(now - this.changed[a.address].at);
-    const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
+    const machine = a.address.includes("/") ? machineLabel(a.address.split("/")[0]) : null;
     const pic = appIcon(a.program, 15, t);
     const full = byPriority || a.pinned;
     const title = full ? a.space_name || label : detail ?? (/^\d+$/.test(label) ? a.program?.name || label : label);
@@ -363,7 +364,7 @@ export class AgentList {
         .child(div().flex_1())
         .when(Boolean(machine), el => el.child(h_flex().gap(4).flex_none().items_center().text_size(10).text_color(t.dim)
           .child(svg("mods/workspace-chrome/server.svg").size(11).flex_none())
-          .child(machine)))
+          .child(machineLabel(machine))))
         .when(!open && !byPriority && top && top !== "idle", el => el.child(mark(t, top, true)))
         .when(!open || idle, el => el.child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(13).text_color(t.dim)));
       const choices = helperChoices();

@@ -1,5 +1,8 @@
 import { layout, layoutOptions, run, setShared, shared, window } from "herdr";
 
+const MACHINE_LABELS = { "aasdev": "AAS Dev", "aasdev-old": "AAS Dev (old)" };
+export const machineLabel = name => name ? MACHINE_LABELS[name] ?? name : "This computer";
+
 export const SIDEBAR = { id: "sidebar" };
 export const DEFAULT_SIDEBAR_WIDTH = 268;
 export const expanded = width => typeof width === "number" && width >= 160;
