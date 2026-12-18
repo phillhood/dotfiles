@@ -1,10 +1,7 @@
 # ~/.zshrc — managed by stow (~/Dev/phillhood/dotfiles)
 
 # ---- PATH ----
-export PATH="$HOME/go/bin:$PATH"
 export BUN_INSTALL="$HOME/.bun"
-export PATH="$BUN_INSTALL/bin:$PATH"
-export PATH="$HOME/.local/share/fnm:$PATH"
 [ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
 
 # ---- OS-specific configs + utils ----
@@ -19,7 +16,7 @@ fi
 [ -r "$os_utils" ] && source "$os_utils"
 unset os_utils
 
-export PATH="$HOME/.local/bin:$HOME/go/bin:$PATH"
+path=($HOME/.local/bin $HOME/go/bin $path)
 
 # ---- zinit (plugin manager) ----
 ZINIT_HOME="${XDG_DATA_HOME:-${HOME}/.local/share}/zinit/zinit.git"
@@ -152,7 +149,7 @@ done
 
 # ---- dotnet ----
 export DOTNET_ROOT=$HOME/.dotnet
-export PATH=$HOME/.dotnet:$HOME/.dotnet/tools:$PATH
+path=($HOME/.dotnet $HOME/.dotnet/tools $path)
 export DOTNET_CLI_TELEMETRY_OPTOUT=1
 
 # ---- pen.dev ----
