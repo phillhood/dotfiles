@@ -43,7 +43,7 @@ change. Explicit grants set directly on a file inside are left alone.
 | `profile/personal` | `git` `pwsh` `ssh` (its `zsh` is skipped: Windows has no `zsh`) |
 | `profile/work` | `git` |
 
-Not on Windows: `platform/unix` (zsh, tmux, herdr, htop, cava live in WSL; `ghostty` has no Windows
+Not on Windows: `platform/unix` (zsh, tmux, htop, cava live in WSL; `ghostty` has no Windows
 build; `btop` on Windows is btop4win with a different config; `fastfetch`'s `command` modules are POSIX
 `sh`) and `platform/desktop`.
 

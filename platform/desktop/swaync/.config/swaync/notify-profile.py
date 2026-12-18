@@ -13,9 +13,6 @@ from gi.repository import Gio, GLib
 PROFILE_COLORS = {"home": "#cba6f7", "work": "#89b4fa"}
 HINT_PROFILE = "x-hypr-profile"
 HINT_WINDOW = "x-hypr-window"
-HINT_HERDR_SESSION = "x-herdr-session"
-HINT_HERDR_WORKSPACE = "x-herdr-workspace"
-HINT_HERDR_PANE = "x-herdr-pane"
 
 
 def clients():
@@ -66,59 +63,7 @@ def hint_str(name):
     return os.environ.get("SWAYNC_HINT_" + name.upper().replace("-", "_"), "").strip("'\"")
 
 
-def herdr(session, *args):
-    try:
-        out = subprocess.run(["herdr", "--session", session, *args], capture_output=True, text=True, timeout=2).stdout
-        return json.loads(out).get("result", {})
-    except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError, AttributeError):
-        return {}
-
-
-def herdr_sessions():
-    try:
-        out = subprocess.run(["herdr", "session", "list"], capture_output=True, text=True, timeout=2).stdout
-    except (OSError, subprocess.TimeoutExpired):
-        return []
-    return [line.split()[0] for line in out.splitlines()[1:] if line.split()[1:2] == ["running"]]
-
-
-def herdr_target(body):
-    m = re.match(r"^(\S+) (.+?): (.+) · (\d+)$", body or "")
-    if not m:
-        return None
-    _agent, status, label, number = m.groups()
-    for session in herdr_sessions():
-        workspaces = herdr(session, "workspace", "list").get("workspaces", [])
-        ws = next((w for w in workspaces if w.get("label") == label and str(w.get("number")) == number), None)
-        if ws is None:
-            continue
-        agents = [a for a in herdr(session, "agent", "list").get("agents", []) if a.get("workspace_id") == ws["workspace_id"]]
-        wanted = {"done"} if status == "finished" else {"blocked"}
-        matching = [a for a in agents if a.get("agent_status") in wanted] or (agents if len(agents) == 1 else [])
-        focused = next((w["label"] for w in workspaces if w.get("focused")), None)
-        return {
-            "session": session,
-            "profile": "work" if session == "work" else "home",
-            "workspace": ws["workspace_id"],
-            "pane": matching[0]["pane_id"] if len(matching) == 1 else "",
-            "title": focused,
-        }
-    return None
-
-
-def herdr_window(windows, target):
-    ghostty = [w for w in windows if w.get("class") == "com.mitchellh.ghostty" and profile_of(w) == target["profile"]]
-    titled = [w for w in ghostty if target["title"] and w.get("title", "").endswith(": " + target["title"])]
-    return most_recent(titled or ghostty) if ghostty else None
-
-
 def focus():
-    session = hint_str(HINT_HERDR_SESSION)
-    if session:
-        herdr(session, "workspace", "focus", hint_str(HINT_HERDR_WORKSPACE))
-        if hint_str(HINT_HERDR_PANE):
-            herdr(session, "agent", "focus", hint_str(HINT_HERDR_PANE))
-
     windows = clients()
     address = hint_str(HINT_WINDOW)
     target = next((w for w in windows if w.get("address") == address), None)
@@ -232,22 +177,12 @@ class Tagger:
         desktop_entry = desktop_entry.get_variant().get_string() if desktop_entry else None
         windows = clients()
         extra = {}
-        herdr_hit = herdr_target(body) if desktop_entry == "com.mitchellh.ghostty" else None
-        if herdr_hit:
-            profile = herdr_hit["profile"]
-            window = herdr_window(windows, herdr_hit)
-            extra = {
-                HINT_HERDR_SESSION: herdr_hit["session"],
-                HINT_HERDR_WORKSPACE: herdr_hit["workspace"],
-                HINT_HERDR_PANE: herdr_hit["pane"],
-            }
-        else:
-            found = candidates(windows, self.sender_pid(sender), app_name, desktop_entry)
-            profiles = {profile_of(w) for w in found}
-            if len(profiles) != 1 or None in profiles:
-                return False
-            profile = profiles.pop()
-            window = most_recent(found)
+        found = candidates(windows, self.sender_pid(sender), app_name, desktop_entry)
+        profiles = {profile_of(w) for w in found}
+        if len(profiles) != 1 or None in profiles:
+            return False
+        profile = profiles.pop()
+        window = most_recent(found)
         if window:
             extra[HINT_WINDOW] = window["address"]
         extra[HINT_PROFILE] = profile

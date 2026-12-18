@@ -112,20 +112,10 @@ this repo, so a key or credential written there later lands inside it.
 sitting in a package directory. Stow's built-in ignore list doesn't cover `*.bak`, so a stray backup
 inside a package is symlinked by `make stow`.
 
-`platform/unix/herdr/.stow-local-ignore` is the exception. It blocks the `config.toml.bak-keybind-v2-<epoch>` files
-`herdr config reset-keys` leaves behind, plus herdr's runtime state. Its patterns are anchored at both
-ends and matched per path segment, so `.*\.bak.*` is required; `\.bak.*$` matches nothing. A
-`.stow-local-ignore` also replaces stow's default ignore list for that package.
-
-herdr needs it because `HERDR_CONFIG_PATH` points herdr straight at the repo copy of its config.
-`.zshrc` resolves it from the stowed `~/.config/herdr/config.toml` link, so it follows the package
-wherever it moves. A shell started before a move still exports the old path, and a herdr server
-started from that shell finds no config there, writes a stub default config at the old path and runs
-with default keys and theme. After moving the herdr package, open new shells before restarting herdr,
-and delete the stub. herdr writes `release-notes.json`, `session.json`, `.plugins.lock`, logs and sockets
-beside its config, so they reappear in the package on every run. Stow would then try to link each over
-the real file already in `~/.config/herdr`, and because stow plans every package before applying any,
-that one conflict prints `All operations aborted` and leaves every package unlinked.
+A package that needs its own exclusions gets a `.stow-local-ignore`. Its patterns are anchored at
+both ends and matched per path segment, so `.*\.bak.*` is required; `\.bak.*$` matches nothing. It
+also replaces stow's default ignore list for that package. Because stow plans every package before
+applying any, one conflicting file prints `All operations aborted` and leaves every package unlinked.
 
 ## herdr-app mods are folder links
 

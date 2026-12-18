@@ -30,18 +30,6 @@ If no window is found by PID it falls back to matching the app name or
 `desktop-entry` against window classes. If the candidates span both profiles
 (one Ghostty process owns windows on both) the notification is left untagged.
 
-**herdr notifications** arrive from Ghostty (`[ui.toast] delivery = "terminal"`),
-with an empty app name, summary `Ghostty`, and body
-`<agent> <status>: <workspace label> · <workspace number>`. One Ghostty process owns
-windows on both profiles, so PID resolution can't place them. Instead the daemon
-looks the label and number up in each running herdr session (`herdr session list`,
-`workspace list`): the `work` session is the work profile, anything else home. It
-picks the agent in that workspace whose status matches (`finished` → `done`, else
-`blocked`) and adds `x-herdr-session`/`-workspace`/`-pane` hints. The window is the
-Ghostty window on that profile whose title ends in the session's focused
-workspace label. A click runs `herdr --session <s> workspace focus` and
-`agent focus` before raising the window.
-
 **Focus (`notify-profile.py focus`).** A single swaync `scripts` entry with
 `run-on: "action"` and `app-name: ".*"`. It focuses the `x-hypr-window` address,
 else re-resolves from the `sender-pid` hint or app name, picking the most

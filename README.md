@@ -41,7 +41,7 @@ layers (from `layers.conf`) plus its profile layer.
 | Layer | Goes to | Packages |
 | --- | --- | --- |
 | `platform/shared` | every machine | `bat` `claude` `git` `helm` `k9s` `nvim` `pi` `starship` |
-| `platform/unix` | Linux, WSL, macOS | `btop` `cava` `fastfetch` `ghostty` `herdr` `htop` `tmux` `zsh` |
+| `platform/unix` | Linux, WSL, macOS | `btop` `cava` `fastfetch` `ghostty` `htop` `tmux` `zsh` |
 | `platform/desktop` | Linux with a compositor | `ghostty` `herdr-app` `hypr` `swaync` `walker` `waybar` |
 | `platform/darwin` | macOS | `ghostty` |
 | `platform/windows` | Windows, via `install.ps1` | `pwsh` |

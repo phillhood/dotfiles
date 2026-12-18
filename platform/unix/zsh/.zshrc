@@ -125,20 +125,10 @@ command -v spiceedit >/dev/null && alias edit="spiceedit"
 alias k='kubectl'
 alias kctx='kubectx'
 alias kns='kubens'
-# Herdr
-hs() { herdr --session "${1:-default}" }
-alias hsl='herdr session list'
-alias hsk='herdr session stop'
-alias hsd='herdr session delete'
 
 # ---- Environment ----
 # Speed up fzf walking
 export FZF_DEFAULT_OPTS="${FZF_DEFAULT_OPTS} --walker-skip=.git,node_modules,target"
-# Read/write herdr's config straight out of the repo, so an in-app settings write
-# can never detach ~/.config/herdr/config.toml (still stowed) from the dotfiles copy
-herdr_config=$HOME/.config/herdr/config.toml
-[[ -L $herdr_config ]] && export HERDR_CONFIG_PATH=${herdr_config:A}
-unset herdr_config
 
 # ---- Personal shell utils ----
 for file in $HOME/.config/utils/*(-.N); do

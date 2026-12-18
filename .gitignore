@@ -27,15 +27,6 @@
 platform/desktop/hypr/.config/hypr/plugins/
 # waybar keeps old config snapshots
 platform/desktop/waybar/.config/waybar/backup/
-# herdr rewrites sockets/logs/session state beside its config; only config.toml is tracked
-platform/unix/herdr/.config/herdr/*.log
-platform/unix/herdr/.config/herdr/*.sock
-platform/unix/herdr/.config/herdr/session.json
-platform/unix/herdr/.config/herdr/release-notes.json
-platform/unix/herdr/.config/herdr/.plugins.lock
-# `herdr config reset-keys` writes config.toml.bak-keybind-v2-<epoch>, which the
-# generic *.bak rule below does not match (it is not a .bak suffix)
-platform/unix/herdr/.config/herdr/*.bak*
 platform/desktop/herdr-app/mods/*/gpui-kit.d.ts
 # editor/backup copies anywhere
 *.bak

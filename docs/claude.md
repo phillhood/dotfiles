@@ -8,7 +8,6 @@ The hooks in `platform/shared/claude/.claude/hooks/` are registered in
 | `uv-python.sh` | `PreToolUse` Bash, PowerShell | Refuses `python`, `python3`, `pip`, `pip3`; use `uv run python` |
 | `commit-msg-guard.sh` | `PreToolUse` Bash, PowerShell | Refuses commit subjects that aren't lowercase conventional commits, and attribution trailers |
 | `worktree-guard.sh` | `PreToolUse` Bash, Edit, Write, MultiEdit, NotebookEdit | Refuses writes in a repo's main checkout |
-| `herdr-worktree.sh` | session, cwd and worktree events | Shows the worktree name on the Herdr pane |
 | `herdr-subagent.sh` | `SubagentStart`, `SubagentStop` | Shows each native subagent in Herdr as a read-only pane |
 
 ## Native subagents in Herdr

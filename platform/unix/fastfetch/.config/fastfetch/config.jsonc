@@ -55,7 +55,7 @@
     {
       "type": "command",
       "key": "     󰓩 Mux     ",
-      "text": "if [ -n \"$HERDR_ENV\" ]; then echo \"herdr (${HERDR_WORKSPACE_ID:-?})\"; elif [ -n \"$ZELLIJ\" ]; then echo zellij; elif [ -n \"$TMUX\" ]; then echo tmux; elif [ -n \"$STY\" ]; then echo screen; else echo none; fi",
+      "text": "if [ -n \"$HC_TERMINAL_ID\" ]; then echo \"herdr (${HC_SESSION:-default})\"; elif [ -n \"$ZELLIJ\" ]; then echo zellij; elif [ -n \"$TMUX\" ]; then echo tmux; elif [ -n \"$STY\" ]; then echo screen; else echo none; fi",
       "keyColor": "34"
     },
     {
