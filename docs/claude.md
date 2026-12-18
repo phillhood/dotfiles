@@ -36,23 +36,26 @@ script as `herdr-subagent.sh view <transcript>`, which follows the subagent's tr
 ## One worktree per session
 
 Several sessions can run in the same repo, and in one shared checkout they commit and push each
-other's work. `worktree-guard.sh` makes each session work in its own worktree, so it refuses, in a
-repo's main checkout:
+other's work. `worktree-guard.sh` makes each session work in its own worktree, so it refuses, in the
+main checkout of a repo that opts in:
 
 - editing or creating a tracked or new file;
 - `git add`, `am`, `apply`, `checkout`, `cherry-pick`, `clean`, `commit`, `merge`, `mv`, `pull`,
   `push`, `rebase`, `reset`, `restore`, `revert`, `rm`, `stash` and `switch`.
 
-It allows reads, `git fetch`, `git pull --ff-only` (to bring main up to date), `git worktree` and
+It allows reads, `git fetch`, `git pull --ff-only` and `git merge --ff-only` (to bring main up to
+date), `git worktree` and
 `git branch`, untracked files the repo ignores, repos with no commits yet, and anything outside a
-repo. It finds the repo from the file path after resolving symlinks (so editing a stowed
-`~/.zshrc` counts as editing the dotfiles checkout), or for git from `-C` and any `cd` earlier in
+repo. It finds the repo from the file path after resolving symlinks (so editing a symlink
+into a guarded checkout counts as editing that checkout), or for git from `-C` and any `cd` earlier in
 the command, scoped to its subshell. Heredoc bodies and comments are not read as commands. A
 directory it cannot resolve, such as one in a variable or `cd -`, is let through.
 
-A repo can opt out with `git config claude.allowMainCheckout true`, run in that clone. It is local
-config rather than a tracked file, so a cloned repo cannot switch the guard off for itself, and each
-machine opts in on its own.
+The guard is off unless a repo opts in with `git config claude.requireWorktree true`, run in that
+clone. Turn it on for shared, PR-based repos where several sessions work at once; leave it off for
+repos like this one, whose main checkout is the live config. It is local config rather than a
+tracked file, so each clone and each machine opts in on its own, and a fresh clone is unguarded
+until it does.
 
 The flow: `EnterWorktree` (or `git worktree add .claude/worktrees/<name> -b <name> origin/main`), work
 and commit there, then either open a PR from the branch or, in repos that commit straight to main,

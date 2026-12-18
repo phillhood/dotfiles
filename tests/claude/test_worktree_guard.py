@@ -28,6 +28,7 @@ class TestWorktreeGuard(unittest.TestCase):
         (self.main / "a.txt").write_text("a\n")
         git(self.main, "add", ".")
         git(self.main, "commit", "-q", "-m", "init")
+        git(self.main, "config", "claude.requireWorktree", "true")
         self.wt = self.main / ".claude" / "worktrees" / "w"
         git(self.main, "worktree", "add", "-q", str(self.wt), "-b", "w")
         self.outside = self.tmp / "plain"
@@ -86,6 +87,7 @@ class TestWorktreeGuard(unittest.TestCase):
             "git add a.txt",
             "git pull",
             "git pull --rebase",
+            "git merge w",
             "git checkout -b x",
             "git switch x",
             "git rebase origin/main",
@@ -105,6 +107,7 @@ class TestWorktreeGuard(unittest.TestCase):
             "git diff",
             "git fetch -q",
             "git pull --ff-only",
+            "git merge --ff-only w",
             "git worktree add .claude/worktrees/x -b x",
             "git worktree remove .claude/worktrees/x",
             "git branch -D x",
@@ -114,12 +117,15 @@ class TestWorktreeGuard(unittest.TestCase):
             with self.subTest(cmd=cmd):
                 self.assertAllowed(self.run_hook("Bash", {"command": cmd}, self.main))
 
-    def test_repo_opted_out_by_git_config_is_allowed(self):
-        git(self.main, "config", "claude.allowMainCheckout", "true")
-        self.assertAllowed(self.run_hook("Edit", {"file_path": str(self.main / "a.txt")}, self.main))
-        self.assertAllowed(self.run_hook("Bash", {"command": "git commit -am 'fix: x'"}, self.main))
-        git(self.main, "config", "claude.allowMainCheckout", "false")
-        self.assertRefused(self.run_hook("Edit", {"file_path": str(self.main / "a.txt")}, self.main))
+    def test_repo_not_opted_in_by_git_config_is_allowed(self):
+        for value in ("false", None):
+            with self.subTest(value=value):
+                if value is None:
+                    git(self.main, "config", "--unset", "claude.requireWorktree")
+                else:
+                    git(self.main, "config", "claude.requireWorktree", value)
+                self.assertAllowed(self.run_hook("Edit", {"file_path": str(self.main / "a.txt")}, self.main))
+                self.assertAllowed(self.run_hook("Bash", {"command": "git commit -am 'fix: x'"}, self.main))
 
     def test_writing_git_in_worktree_is_allowed(self):
         for cmd in ("git commit -m 'fix: x'", "git push origin HEAD:main", "git rebase origin/main"):
