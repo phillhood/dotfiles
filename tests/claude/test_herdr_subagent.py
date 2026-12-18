@@ -88,7 +88,10 @@ class TestHerdrSubagentHook(unittest.TestCase):
         run = [c for c in self.calls() if c.startswith("run ")]
         self.assertEqual(
             run,
-            [f"run --bg --no-notify --name explore-abc123 --cwd {self.tmp} {_SCRIPT} view {self.transcript}"],
+            [
+                f"run --bg --no-notify --name explore-abc123 --label claude.subagent=explore "
+                f"--cwd {self.tmp} {_SCRIPT} view {self.transcript}"
+            ],
         )
 
     def test_start_names_the_viewer_with_only_safe_characters(self):
