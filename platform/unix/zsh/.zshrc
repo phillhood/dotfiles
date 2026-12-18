@@ -123,7 +123,7 @@ alias pyr='uv run'
 alias pip='uv pip'
 alias loadenv="setopt allexport ; . ./.env ; unsetopt allexport"
 alias loadenv-staging="setopt allexport ; . ./.env.staging ; unsetopt allexport"
-alias edit="spiceedit"
+command -v spiceedit >/dev/null && alias edit="spiceedit"
 # Kubernetes
 alias k='kubectl'
 alias kctx='kubectx'
@@ -135,7 +135,6 @@ alias hsk='herdr session stop'
 alias hsd='herdr session delete'
 
 # ---- Environment ----
-export SOPS_AGE_KEY_FILE="$HOME/.age/dev.txt"
 # Speed up fzf walking
 export FZF_DEFAULT_OPTS="${FZF_DEFAULT_OPTS} --walker-skip=.git,node_modules,target"
 # Read/write herdr's config straight out of the repo, so an in-app settings write

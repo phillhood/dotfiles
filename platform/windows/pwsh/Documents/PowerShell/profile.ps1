@@ -116,7 +116,6 @@ if (Test-Command kubectx) { Set-Alias kctx kubectx }
 if (Test-Command kubens) { Set-Alias kns kubens }
 
 # ---- Environment ----
-$env:SOPS_AGE_KEY_FILE = "$HOME\.age\dev.txt"
 $env:FZF_DEFAULT_OPTS = "$env:FZF_DEFAULT_OPTS --walker-skip=.git,node_modules,target".Trim()
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 
