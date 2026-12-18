@@ -258,12 +258,11 @@ export class AgentList {
       .child(mark(t, status, byPriority));
   }
 
-  groupRow(t, parent, workers, first) {
-    return h_flex().id(`workers-${parent}-${groupKey(workers)}`).h(20).pl(28).pr(8).rounded(5).flex_none().items_center()
+  groupRow(t, parent, workers) {
+    return h_flex().id(`workers-${parent}-${groupKey(workers)}`).h(20).pl(24).pr(8).rounded(5).flex_none().items_center()
       .text_size(10.5).text_color(t.dim)
       .when(Boolean(workers?.tab), el => el.cursor_pointer().hover(s => s.bg(t.hover).text_color(t.foreground))
         .on_click(() => run("tab.select", { id: workers.tab })))
-      .child(div().self_stretch().w(9).mr(4).flex_none().when(!first, el => el.border_l(1.5).border_color(t.input)))
       .child(div().truncate().child(workers ? workers.name : "Workers"));
   }
 
@@ -373,12 +372,15 @@ export class AgentList {
         const folded = (choices[a.address] ?? layoutOptions().helpers === "folded") && !forced;
         const firsts = kids.filter(k => k.lines.length === 1);
         const split = new Set(firsts.map(k => groupKey(k.workers))).size > 1 || firsts.some(k => k.workers);
-        let group;
+        const endsGroup = new Set(firsts.filter((k, i) => groupKey(k.workers) !== groupKey(firsts[i + 1]?.workers)));
+        let group, closed = false;
         const kidRows = kids.flatMap(k => {
-          if (k.lines.length !== 1 || !split || groupKey(k.workers) === group) return [this.subRow(t, a.address, k, shown, listed, byPriority)];
-          const first = group === undefined;
+          if (split && k.lines.length === 1) closed = endsGroup.has(k);
+          const item = split && closed ? { ...k, lines: [k.lines.length === 1 ? "└" : "", ...k.lines.slice(1)] } : k;
+          const sub = this.subRow(t, a.address, item, shown, listed, byPriority);
+          if (k.lines.length !== 1 || !split || groupKey(k.workers) === group) return [sub];
           group = groupKey(k.workers);
-          return [this.groupRow(t, a.address, k.workers, first), this.subRow(t, a.address, k, shown, listed, byPriority)];
+          return [this.groupRow(t, a.address, k.workers), sub];
         });
         return [this.row(t, a, titles.get(a.address), kids, now, byPriority, folded, forced), ...(folded ? [] : kidRows)];
       }) : [])];
