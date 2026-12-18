@@ -8,6 +8,9 @@ import { placeWorkers } from "./workers.js";
 const rank = { blocked: 4, done: 3, working: 2, idle: 1 };
 const urgency = status => rank[status] ?? 0;
 const sections = { blocked: "Needs you", done: "Done", working: "Working", idle: "Idle" };
+const isClaudeSubagent = k => Boolean(k.labels?.["claude.subagent"]) || Boolean(k.argv?.some(a => String(a).includes("herdr-subagent")));
+const CLAUDE_GROUP = { claude: true, name: "Claude subagents" };
+const groupKey = w => w?.claude ? "claude" : w?.n ?? "none";
 export const groupedBySpace = () => shared("agents.sort") === "grouped";
 
 // Keep the same title rules as the shipped Agents list.
@@ -219,7 +222,7 @@ export class AgentList {
       .child(h_flex().flex_1().min_w(0).items_center().gap(5)
         .child(div().min_w(0).max_w(full && detail ? 112 : 200).truncate().text_color(a.status === "idle" && !a.focused ? t.muted : t.foreground).child(title))
         .when(full && Boolean(detail), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`· ${detail}`))))
-      .when(Boolean(machine), el => el.child(div().text_size(10).text_color(t.dim).child(machine)))
+      .when(Boolean(machine) && full, el => el.child(div().text_size(10).text_color(t.dim).child(machine)))
       .when(members.length > 0, el => el.child(h_flex().id(`helper-fold-${a.address}`).gap(2).flex_none().items_center()
         .text_size(11.5).text_color(folded ? t[helperStatus] ?? t.dim : t.dim)
         .when(!forced, btn => btn.h(18).px(3).rounded(4).cursor_pointer()
@@ -241,10 +244,12 @@ export class AgentList {
   }
 
   subRow(t, parent, { terminal: k, status, lines }, shown, listed, byPriority) {
-    const pic = appIcon(k.program, 14, t);
+    const pic = isClaudeSubagent(k)
+      ? svg("mods/workspace-chrome/layers.svg").size(14).flex_none().text_color(t.dim)
+      : appIcon(k.program, 14, t);
     return h_flex().id(`helper-${parent}-${k.address}`).h(26).pl(28).pr(8).rounded(7).flex_none().items_center()
       .when(k.address === shown, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).cursor_pointer()
-      .on_click(() => panes().some(p => p.terminal === k.address) ? run("pane.focus", { terminal: k.address }) : placeWorkers())
+      .on_click(() => run(panes().some(p => p.terminal === k.address) ? "pane.focus" : "terminal.peek", { terminal: k.address }))
       .children(lines.map(line => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
         .when(Boolean(line), el => el.border_l(1.5).border_color(t.input))
         .when(line === "└" || line === "├", el => el.border_b(1.5).rounded_bl(6))))
@@ -254,12 +259,12 @@ export class AgentList {
   }
 
   groupRow(t, parent, workers, first) {
-    return h_flex().id(`workers-${parent}-${workers?.n ?? "none"}`).h(20).pl(28).pr(8).rounded(5).flex_none().items_center()
+    return h_flex().id(`workers-${parent}-${groupKey(workers)}`).h(20).pl(28).pr(8).rounded(5).flex_none().items_center()
       .text_size(10.5).text_color(t.dim)
-      .when(Boolean(workers), el => el.cursor_pointer().hover(s => s.bg(t.hover).text_color(t.foreground))
+      .when(Boolean(workers?.tab), el => el.cursor_pointer().hover(s => s.bg(t.hover).text_color(t.foreground))
         .on_click(() => run("tab.select", { id: workers.tab })))
       .child(div().self_stretch().w(9).mr(4).flex_none().when(!first, el => el.border_l(1.5).border_color(t.input)))
-      .child(div().truncate().child(workers ? workers.name : "Not shown"));
+      .child(div().truncate().child(workers ? workers.name : "Workers"));
   }
 
   rows(t, rail) {
@@ -289,8 +294,9 @@ export class AgentList {
       return n ? { tab, n: Number(n), name: tabNames.get(tab) } : null;
     };
     const tree = (parent, lead = []) => {
-      const members = (families.get(parent) ?? []).map(k => ({ k, workers: workersOf(k) }))
-        .sort((a, b) => (a.workers?.n ?? Infinity) - (b.workers?.n ?? Infinity));
+      const order = w => w?.claude ? Infinity : w?.n ?? Number.MAX_SAFE_INTEGER;
+      const members = (families.get(parent) ?? []).map(k => ({ k, workers: isClaudeSubagent(k) ? CLAUDE_GROUP : workersOf(k) }))
+        .sort((a, b) => order(a.workers) - order(b.workers));
       return members.flatMap(({ k, workers }, i) => {
         const last = i === members.length - 1;
         const status = listed.get(k.address) ?? (k.status === "error" ? "blocked" : k.status === "done" ? "idle" : k.status);
@@ -337,6 +343,7 @@ export class AgentList {
     };
     return groups.flatMap(({ id, label, space, members, state }) => {
       const icon = spaceIconFor(space);
+      const machine = space ? allSpaces.find(s => s.id === space)?.machine : null;
       const idle = state === "idle";
       const open = idle ? this.idleOpen : !this.folded.has(id);
       const top = members.reduce((top, { agent }) => urgency(agent.status) > urgency(top) ? agent.status : top, null);
@@ -355,6 +362,7 @@ export class AgentList {
           cx.notify();
         })
         .child(div().flex_1())
+        .when(Boolean(machine), el => el.child(div().text_size(10).text_color(t.dim).child(machine)))
         .when(!open && !byPriority && top && top !== "idle", el => el.child(mark(t, top, true)))
         .when(!open || idle, el => el.child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(13).text_color(t.dim)));
       const choices = helperChoices();
@@ -364,12 +372,12 @@ export class AgentList {
         // Until the person chooses, the layout's option decides; a helper that needs you always shows.
         const folded = (choices[a.address] ?? layoutOptions().helpers === "folded") && !forced;
         const firsts = kids.filter(k => k.lines.length === 1);
-        const split = new Set(firsts.map(k => k.workers?.n ?? null)).size > 1 || firsts.some(k => k.workers);
+        const split = new Set(firsts.map(k => groupKey(k.workers))).size > 1 || firsts.some(k => k.workers);
         let group;
         const kidRows = kids.flatMap(k => {
-          if (k.lines.length !== 1 || !split || (k.workers?.n ?? null) === group) return [this.subRow(t, a.address, k, shown, listed, byPriority)];
+          if (k.lines.length !== 1 || !split || groupKey(k.workers) === group) return [this.subRow(t, a.address, k, shown, listed, byPriority)];
           const first = group === undefined;
-          group = k.workers?.n ?? null;
+          group = groupKey(k.workers);
           return [this.groupRow(t, a.address, k.workers, first), this.subRow(t, a.address, k, shown, listed, byPriority)];
         });
         return [this.row(t, a, titles.get(a.address), kids, now, byPriority, folded, forced), ...(folded ? [] : kidRows)];

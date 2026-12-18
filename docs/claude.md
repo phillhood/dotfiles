@@ -14,7 +14,9 @@ The hooks in `platform/shared/claude/.claude/hooks/` are registered in
 ## Native subagents in Herdr
 
 In a session running in an hc terminal, `herdr-subagent.sh` opens a terminal for each native
-subagent, nested under the session, named `<agent type>-<first 6 of its id>`. It runs the same
+subagent, nested under the session, named `<agent type>-<first 6 of its id>` and labelled
+`claude.subagent=<agent type>`. The `my-side` sidebar uses the label to list these under "Claude
+subagents", apart from hc workers, and opens a helper with no pane as a peek. It runs the same
 script as `herdr-subagent.sh view <transcript>`, which follows the subagent's transcript in
 `<session>/subagents/agent-<id>.jsonl` and prints each tool call, its text and its final report.
 

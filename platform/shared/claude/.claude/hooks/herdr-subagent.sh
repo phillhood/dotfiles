@@ -60,7 +60,7 @@ case $(jq -r '.hook_event_name' <<<"$input") in
     [ "$(hc get "$name" 2>/dev/null | jq -r '.state // empty' 2>/dev/null)" = live ] && exit 0
     hc rm "$name" >/dev/null 2>&1
     cwd=$(jq -r '.cwd // empty' <<<"$input")
-    hc run --bg --no-notify --name "$name" --cwd "${cwd:-$PWD}" "$0" view "$transcript" >/dev/null 2>&1
+    hc run --bg --no-notify --name "$name" --label "claude.subagent=${type%-}" --cwd "${cwd:-$PWD}" "$0" view "$transcript" >/dev/null 2>&1
     ;;
   SubagentStop)
     handed_back || ! paused || exit 0
