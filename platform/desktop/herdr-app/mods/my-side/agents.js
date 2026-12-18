@@ -361,7 +361,9 @@ export class AgentList {
           cx.notify();
         })
         .child(div().flex_1())
-        .when(Boolean(machine), el => el.child(div().text_size(10).text_color(t.dim).child(machine)))
+        .when(Boolean(machine), el => el.child(h_flex().gap(4).flex_none().items_center().text_size(10).text_color(t.dim)
+          .child(svg("mods/workspace-chrome/server.svg").size(11).flex_none())
+          .child(machine)))
         .when(!open && !byPriority && top && top !== "idle", el => el.child(mark(t, top, true)))
         .when(!open || idle, el => el.child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(13).text_color(t.dim)));
       const choices = helperChoices();
