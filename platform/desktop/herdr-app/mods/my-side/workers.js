@@ -12,7 +12,7 @@ const handled = new Set();
 const evened = new Map();
 const owners = new Map();
 const renamed = new Set();
-let evening = false;
+const evening = new Set();
 
 const isHolder = k => Boolean(k?.argv?.includes(HOLDER[2]));
 export const isService = k => Boolean(k) && !isHolder(k) && !k.template && !k.status && !k.program?.agent
@@ -40,9 +40,9 @@ function leadPane(start, byAddress, paneOf) {
   return null;
 }
 
-async function core(method, params) {
+async function core(method, params, on = null) {
   const request = JSON.stringify({ jsonrpc: "2.0", id: "1", method, params });
-  const r = await exec("sh", ["-c", 'printf "%s\\n" "$1" | hc connect', "sh", request], { timeout: 5000 });
+  const r = await exec("sh", ["-c", 'printf "%s\\n" "$1" | hc connect', "sh", request], { timeout: 5000, on });
   const reply = JSON.parse(r.stdout.split("\n").find(line => line.trim()) ?? "{}");
   if (reply.error || !reply.result) throw new Error(reply.error?.message ?? "no reply from herdr-core");
   return reply.result;
@@ -68,8 +68,8 @@ function arranged(tab, services) {
   return { id: tab.id, type: "column", children: [row(`top:${tab.id}`, main, 1 - STRIP), bottom] };
 }
 
-async function arrange(due) {
-  const doc = await core("doc.get", { name: "herdr-app" });
+async function arrange(due, on) {
+  const doc = await core("doc.get", { name: "herdr-app" }, on);
   let changed = false;
   for (const space of doc.value?.spaces ?? []) for (const tab of space.tabs ?? []) {
     if (!due.has(tab.id)) continue;
@@ -78,14 +78,15 @@ async function arrange(due) {
     tab.root = root;
     changed = true;
   }
-  if (changed) await core("doc.set", { name: "herdr-app", value: doc.value, version: doc.version });
+  if (changed) await core("doc.set", { name: "herdr-app", value: doc.value, version: doc.version }, on);
 }
 
 function arrangeTabs(tabs, list, byAddress) {
-  if (evening) return;
   const due = new Map();
   const shapes = new Map();
   for (const tab of tabs) {
+    const machine = tab.space.machine ?? null;
+    if (evening.has(machine)) continue;
     if (!/ Workers \d+$/.test(tab.name) || [...pending.values()].includes(tab.id)) continue;
     const here = list.filter(p => p.tab === tab.id);
     if (!here.length || here.some(p => isHolder(byAddress.get(p.terminal)))) continue;
@@ -93,16 +94,18 @@ function arrangeTabs(tabs, list, byAddress) {
     const shape = here.filter(p => byAddress.get(p.terminal)?.parent)
       .map(p => `${p.terminal}${services.has(p.terminal) ? "*" : ""}`).sort().join(" ");
     if (evened.get(tab.id) === shape) continue;
-    due.set(tab.id, services);
-    shapes.set(tab.id, shape);
+    if (!due.has(machine)) due.set(machine, new Map());
+    due.get(machine).set(machine ? localId(tab.id) : tab.id, new Set([...services].map(t => machine ? localId(t) : t)));
+    shapes.set(tab.id, { machine, shape });
   }
   for (const id of evened.keys()) if (!tabs.some(t => t.id === id)) evened.delete(id);
-  if (!due.size) return;
-  evening = true;
-  arrange(due)
-    .then(() => { for (const [id, shape] of shapes) evened.set(id, shape); })
-    .catch(() => {})
-    .finally(() => { evening = false; });
+  for (const [machine, tabsDue] of due) {
+    evening.add(machine);
+    arrange(tabsDue, machine)
+      .then(() => { for (const [id, s] of shapes) if (s.machine === machine) evened.set(id, s.shape); })
+      .catch(() => {})
+      .finally(() => { evening.delete(machine); });
+  }
 }
 
 const WORKERS = /^(.*) Workers (\d+)$/;
@@ -209,5 +212,5 @@ export function placeWorkers() {
       .catch(() => pending.delete(k.address));
   }
 
-  arrangeTabs(tabs.filter(t => !t.space.machine), list, byAddress);
+  arrangeTabs(tabs, list, byAddress);
 }
