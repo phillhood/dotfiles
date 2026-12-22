@@ -89,6 +89,7 @@
     "ctrl-b": "editor.explorer",
     "ctrl-n": "editor.new",
     "ctrl-alt-o": "editor.vscode",
+    "ctrl-alt-r": "editor.folder",
     "ctrl-alt-s": "editor.dock",
     "ctrl-alt-f": "editor.float",
     "ctrl-shift-v": "editor.preview",

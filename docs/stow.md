@@ -180,9 +180,14 @@ neither write the report nor send it. This repo is mirrored publicly, so the tem
 anything specific to an employer; work-only rules live on the work machine.
 
 The editor follows the shown Herdr tab: each tab has its own open files, and its tree is rooted at
-the repo of that tab's terminals. Open files are saved per Herdr tab id, which survives restarts.
+the repo of that tab's first terminal. While no files are open the tree moves with that terminal's
+`cd`; with files open it stays put. Clicking the root's name (or `ctrl-alt-r`) picks another root,
+as does "Open as Root Folder" on a folder's right-click menu, and a picked root stays until "Follow
+the terminal" is picked. Files open during a move stay open on the same paths. Open files and the
+root are saved per Herdr tab id, which survives restarts.
 Panel width, whether the explorer is shown, explorer width and word wrap are saved per folder
-(machine and repo root), so tabs on the same repo share them. Both live in the editor's
+(machine and repo root), so tabs on the same repo share them; the panel opens at the shown tab's
+saved width, and keeps its width when the root moves. Both live in the editor's
 `localStorage`, kept separately in each app home. A preview tab
 (opened with a single click, shown underlined) is replaced by the next preview until it is edited
 or double-clicked, and only the active preview is restored. Clicking a file path in a terminal opens

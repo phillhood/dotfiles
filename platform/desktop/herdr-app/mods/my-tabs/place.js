@@ -1,4 +1,4 @@
-import { layout, run, shared, setShared } from "herdr";
+import { layout, run, shared, setShared, spaces } from "herdr";
 
 export const EDITOR_PX = 760;
 
@@ -22,6 +22,13 @@ export function shownPanel(root = layout()) {
   return panel && !panel.hidden ? findNode(root, "panel-body")?.active ?? null : null;
 }
 
+/** The docked size in px the editor saved for the shown herdr tab, or null when it has none. */
+function savedSize(side) {
+  const size = shared("editor.size");
+  const tab = spaces().find((s) => s.active)?.tabs.find((t) => t.active)?.id;
+  return size && size.tab === tab ? size[side] : null;
+}
+
 /** Shows one panel, the editor wherever it is set to go, and hides the others. */
 export function showPanel(value) {
   const root = layout(), editor = value === "editor";
@@ -31,7 +38,13 @@ export function showPanel(value) {
   if ((shared("editor.open") === true) !== open) setShared("editor.open", open);
   if (side) {
     run("layout.select", { stack: "panel-body", child: value });
-    if (editor && (findNode(root, "panel")?.size?.px ?? 0) < EDITOR_PX) run("layout.resize", { id: "panel", px: EDITOR_PX });
+    const now = findNode(root, "panel")?.size?.px ?? 0;
+    const px = editor ? savedSize("right") ?? Math.max(now, EDITOR_PX) : now;
+    if (px !== now) run("layout.resize", { id: "panel", px });
+  }
+  if (below) {
+    const px = savedSize("below");
+    if (px && px !== findNode(root, "editor-below")?.size?.px) run("layout.resize", { id: "editor-below", px });
   }
   run(side ? "layout.show" : "layout.hide", { id: "panel" });
   if (findNode(root, "editor-below")) run(below ? "layout.show" : "layout.hide", { id: "editor-below" });

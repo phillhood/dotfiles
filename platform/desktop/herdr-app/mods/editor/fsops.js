@@ -306,3 +306,16 @@ export async function recentChanges(root, on, limit = 40) {
   return rels.map((rel, i) => ({ rel, mtime: Number(times[i]) || 0, add: counts.get(rel)?.[0] ?? null, del: counts.get(rel)?.[1] ?? null }))
     .sort((a, b) => b.mtime - a.mtime).slice(0, limit);
 }
+
+/** False only when `path` is known not to be a folder; throws when the machine can't be asked. */
+export async function isFolder(path, on) {
+  const r = await exec("test", ["-d", path], { on });
+  if (r.code > 1) throw new Error(r.stderr.trim() || `Cannot check ${path}`);
+  return r.code === 0;
+}
+
+export async function homeFolder(on) {
+  const r = await exec("sh", ["-c", 'printf %s "$HOME"'], { on });
+  if (r.code !== 0 || !r.stdout) throw new Error(r.stderr.trim() || "Cannot find the home folder");
+  return r.stdout;
+}

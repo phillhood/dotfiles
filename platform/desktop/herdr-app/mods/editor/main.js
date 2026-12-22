@@ -6,6 +6,7 @@ import { spaces, panes, props, theme, settings, watchFolder, nextCommand, exec, 
 import { findNode, dock, floating, floatOpen, shownPanel, showPanel, EDITOR_PX } from "./place.js";
 import * as fsx from "./fsops.js";
 import { fuzzy } from "./fuzzy.js";
+import { rebase, typedFolder } from "./root.js";
 
 const ICON = (n) => `mods/editor/icons/${n}.svg`;
 const LANG = {
@@ -83,6 +84,12 @@ function guessFolder(space) {
   return (ps.find((p) => p.tab === active) ?? ps[0])?.cwd || space.folder || home();
 }
 
+/** The live folder of the shown tab's first terminal, or null while it is unknown. */
+function terminalFolder(space) {
+  const active = space?.tabs.find((t) => t.active)?.id;
+  return (active && panes().find((p) => p.tab === active && p.cwd)?.cwd) || null;
+}
+
 export default class EditorMod extends View {
   init(_props, cx) {
     copies.add(this);
@@ -129,6 +136,11 @@ export default class EditorMod extends View {
     this.gInput = InputState.new({ placeholder: "Line, or line:column" });
     this.gInput.on("submit", (_e, cx) => this.pickGoto(cx));
     this.trackFocus(this.gInput);
+    this.folder = null;
+    this.dInput = InputState.new({ placeholder: "Type a folder path, or pick one below" });
+    this.dInput.on("change", (_e, cx) => this.updateFolder(cx));
+    this.dInput.on("submit", (_e, cx) => this.pickFolder(cx));
+    this.trackFocus(this.dInput);
     this.filterInput = InputState.new({ placeholder: "Filter files" });
     this.filterInput.on("change", (_e, cx) => this.updateFilter(cx));
     this.filterInput.on("submit", (_e, cx) => this.pickFilter(cx));
@@ -142,7 +154,7 @@ export default class EditorMod extends View {
       if (this.follow && front !== this) return;
       if (this.message !== this.shownMessage) { this.shownMessage = this.message; this.messageAt = Date.now(); }
       else if (this.message && !/…$/.test(this.message) && Date.now() - this.messageAt > 6000) { this.message = this.shownMessage = null; cx.notify(); }
-      const w = this.here();
+      const w = this.follow ? this.current(cx) : this.here();
       if (w?.root && (this.cfgFor !== this.key(w) || !w.restored)) { this.applyCfg(w, cx); cx.notify(); }
       const tab = w?.tabs[w.active];
       if (tab?.state && this.inner) {
@@ -150,10 +162,12 @@ export default class EditorMod extends View {
         if (at !== this.cursor) { this.cursor = at; cx.notify(); }
       }
       this.takeLink(cx);
+      this.followTerminal(w, cx);
       const shown = editorShown();
       if (shown && !this.wasShown) this.fitPanel();
       else if (w) this.notePanel(w);
       this.wasShown = shown;
+      this.shareSize(w);
     });
     cx.spawn(async (cx) => { await loadIconTheme(); cx.notify(); });
     this.trackFocus(this.qInput);
@@ -319,7 +333,7 @@ export default class EditorMod extends View {
 
   /**
    * The workspace of the herdr tab being shown: its own open files, with the tree rooted at
-   * the repo of that tab's terminals.
+   * the folder saved for that tab, else the repo of its terminals.
    */
   current(cx) {
     const space = this.space(), id = this.herdrTab();
@@ -330,17 +344,134 @@ export default class EditorMod extends View {
       return w;
     }
     const on = space.machine ?? null;
-    w = { id, root: null, on, error: null, entries: new Map(), expanded: new Set(), pending: new Set(), marks: { files: {}, dirs: {}, ignored: new Set() }, tabs: [], active: -1, files: null, filesAt: 0, loading: false, watching: false, restored: false };
+    w = { id, root: null, pinned: false, followed: null, on, error: null, entries: new Map(), expanded: new Set(), pending: new Set(), marks: { files: {}, dirs: {}, ignored: new Set() }, tabs: [], active: -1, files: null, filesAt: 0, loading: false, watching: false, restored: false };
     this.ws.set(id, w);
     cx.spawn(async (cx) => {
       try {
-        const folder = this.fixedFolder ?? guessFolder(space);
-        w.root = (await fsx.gitTop(folder, on)) ?? folder;
+        const saved = this.fixedFolder ? null : readJSON(this.store, this.tabsKey(w), null);
+        if (saved?.root && (await fsx.isFolder(saved.root, on))) {
+          w.pinned = saved.pinned === true;
+          w.root = saved.root;
+        } else {
+          const folder = this.fixedFolder ?? guessFolder(space);
+          w.root = (await fsx.gitTop(folder, on)) ?? folder;
+        }
         await this.refresh(w, cx);
       } catch (e) { w.error = String(e); }
       this.touch(cx);
     });
     return w;
+  }
+
+  /** Moves the tree to the terminal's folder after a `cd`, unless a folder was picked or files are open. */
+  followTerminal(w, cx) {
+    if (!w?.root || !w.restored || w.pinned || w.tabs.length || w.following || this.fixedFolder) return;
+    if (this.folder?.id === w.id || this.prompt || this.menu || this.quick || this.find || this.filterInput.value()) return;
+    const folder = terminalFolder(this.space());
+    if (!folder || folder === w.followed) return;
+    w.following = true;
+    cx.spawn(async (cx) => {
+      try {
+        const root = (await fsx.gitTop(folder, w.on)) ?? folder;
+        if (w.pinned || w.tabs.length) return;
+        w.followed = folder;
+        if (root !== w.root) this.setRoot(w, root, false, cx);
+      } finally { w.following = false; }
+    });
+  }
+
+  /** Roots the tree at `root`. Open files stay open on the same paths; `pinned` stops it following the terminal. */
+  setRoot(w, root, pinned, cx) {
+    w.pinned = pinned;
+    if (root !== w.root) {
+      const from = w.root;
+      for (const tab of w.tabs) tab.rel = rebase(tab.rel, from, root);
+      w.watch?.cancel();
+      w.movedFrom = this.key(w);
+      Object.assign(w, {
+        root, error: null, entries: new Map(), expanded: new Set(), pending: new Set(), marks: { files: {}, dirs: {}, ignored: new Set() },
+        files: null, filesAt: 0, recent: null, recentAt: 0, loading: false, watching: false, watch: null,
+      });
+      this.selected = this.menu = this.prompt = this.confirm = this.quick = this.find = this.found = null;
+      this.findToken++;
+      this.filterInput.set_value("");
+      cx.spawn(async (cx) => { await this.refresh(w, cx); });
+    }
+    this.saveTabs(w);
+    this.touch(cx);
+  }
+
+  openFolder(w, cx) {
+    this.quick = this.goto = this.send = this.menu = null;
+    this.closeFind(cx, false);
+    const box = this.folder = { id: w.id, sel: 0, query: "", results: [], places: [], home: home(), loading: true };
+    this.dInput.set_value("");
+    this.dInput.focus();
+    cx.notify();
+    const space = this.space(), here = terminalFolder(space);
+    const ids = new Set(space?.tabs.map((x) => x.id));
+    const others = [...new Set([...panes().filter((p) => ids.has(p.tab) && p.cwd).map((p) => p.cwd), space?.folder].filter(Boolean))];
+    cx.spawn(async (cx) => {
+      const top = async (path) => (await fsx.gitTop(path, w.on)) ?? path;
+      try {
+        if (w.on) box.home = await fsx.homeFolder(w.on);
+        const follow = here ? await top(here) : null;
+        const seen = new Set([w.root]);
+        if (follow && !this.fixedFolder) { box.places.push({ path: follow, follow: true }); seen.add(follow); }
+        const up = w.root === "/" ? null : parent(w.root) || "/";
+        for (const path of [here, ...(await Promise.all(others.map(top))), up]) if (path && !seen.has(path)) { seen.add(path); box.places.push({ path }); }
+      } catch (e) { this.message = String(e?.message ?? e); }
+      box.loading = false;
+      if (this.folder === box) this.updateFolder(cx);
+    });
+  }
+
+  updateFolder(cx) {
+    const box = this.folder, w = this.here();
+    if (!box || !w?.root || w.id !== box.id) return;
+    const text = this.dInput.value().trim();
+    const show = (results) => { Object.assign(box, { results, query: text, sel: 0 }); this.touch(cx); };
+    if (!text) return show(box.places);
+    const { path, dir, prefix } = typedFolder(text, w.root, box.home);
+    const low = prefix.toLowerCase();
+    cx.spawn(async (cx) => {
+      if (box.dir !== dir) {
+        const names = await fsx.listDir(dir, w.on).then((all) => all.filter((e) => e.dir).map((e) => e.name), () => null);
+        if (this.folder !== box || this.dInput.value().trim() !== text) return;
+        Object.assign(box, { dir, names });
+      }
+      const at = (name) => ({ path: dir === "/" ? `/${name}` : `${dir}/${name}` });
+      const names = (box.names ?? []).filter((n) => n.toLowerCase().startsWith(low) && (low.startsWith(".") || !n.startsWith(".")));
+      if (prefix) names.sort((a, b) => Number(b === prefix) - Number(a === prefix));
+      show([...(prefix || !box.names ? [] : [{ path }]), ...names.slice(0, 100).map(at)]);
+    });
+  }
+
+  pickFolder(cx, i) {
+    const box = this.folder, w = this.here();
+    if (!box || !w?.root || w.id !== box.id) return;
+    const text = this.dInput.value().trim();
+    const fresh = box.query === text ? box.results[i ?? box.sel] : null;
+    const pick = fresh ?? (text ? { path: typedFolder(text, w.root, box.home).path } : null);
+    if (!pick) return;
+    this.chooseRoot(w, pick.path, !pick.follow, cx);
+  }
+
+  chooseRoot(w, path, pinned, cx) {
+    cx.spawn(async (cx) => {
+      const ok = await fsx.isFolder(path, w.on).catch(() => false);
+      if (!ok) { this.message = `No folder at ${tilde(path)}`; return cx.notify(); }
+      this.folder = null;
+      this.handle.focus();
+      w.followed = null;
+      this.setRoot(w, path, pinned, cx);
+    });
+  }
+
+  closeFolder(cx) {
+    this.folder = null;
+    this.handle.focus();
+    cx.notify();
   }
 
   /** The shown herdr tab's workspace if it exists; never starts a lookup. */
@@ -379,17 +510,20 @@ export default class EditorMod extends View {
   saveTabs(w) {
     if (!w?.root || !w.restored) return;
     const kept = w.tabs.filter((t) => !t.temp || t === w.tabs[w.active]);
-    if (!kept.length) { try { this.store.removeItem(this.tabsKey(w)); } catch {} return; }
-    writeJSON(this.store, this.tabsKey(w), { tabs: kept.map((t) => t.rel), active: kept.indexOf(w.tabs[w.active]) });
+    if (!kept.length && !w.pinned) { try { this.store.removeItem(this.tabsKey(w)); } catch {} return; }
+    writeJSON(this.store, this.tabsKey(w), { tabs: kept.map((t) => t.rel), active: kept.indexOf(w.tabs[w.active]), root: w.root, pinned: w.pinned });
   }
 
   /** Applies the folder's saved setup when the shown folder changes, and restores a herdr tab's files once. */
   applyCfg(w, cx) {
     if (!w?.root) return;
     if (this.cfgFor !== this.key(w)) {
+      const { panel, panelH } = this.cfg, moved = w.movedFrom && w.movedFrom === this.cfgFor;
       this.cfgFor = this.key(w);
       this.loadCfg(w);
-      this.fitPanel();
+      if (moved) { Object.assign(this.cfg, { panel, panelH }); this.saveCfg(w); }
+      else this.fitPanel();
+      w.movedFrom = null;
     }
     for (const tab of w.tabs) tab.state?.set_soft_wrap(this.cfg.wrap);
     if (w.restored) return;
@@ -402,9 +536,17 @@ export default class EditorMod extends View {
       delete c.tabs; delete c.active;
       writeJSON(this.store, this.key(w), c);
     }
-    const rels = Array.isArray(saved?.tabs) ? saved.tabs.slice(0, 20) : [];
+    const rels = Array.isArray(saved?.tabs) ? saved.tabs.slice(0, 20).map((rel) => rebase(rel, saved.root ?? w.root, w.root)) : [];
     for (const rel of rels) this.open(w, rel, cx, null, false, true);
     if (rels.length) { w.active = Math.min(Math.max(0, Number(saved.active) || 0), w.tabs.length - 1); this.saveTabs(w); }
+  }
+
+  /** Shares the shown tab's saved sizes, so opening the editor starts at them (place.js). */
+  shareSize(w) {
+    if (!this.follow || !w?.root || this.cfgFor !== this.key(w)) return;
+    const at = (side) => { const s = SIDES[side], px = this.cfg[s.cfg]; return px ? Math.min(s.max, Math.max(s.min, px)) : null; };
+    const next = { tab: w.id, right: at("right"), below: at("below") }, old = shared("editor.size");
+    if (old?.tab !== next.tab || old.right !== next.right || old.below !== next.below) setShared("editor.size", next);
   }
 
   fitPanel() {
@@ -470,33 +612,40 @@ export default class EditorMod extends View {
   async refresh(w, cx) {
     if (w.loading || !w.root) return;
     w.loading = true;
+    const { root, entries, expanded } = w, moved = () => w.entries !== entries;
     try {
-      for (const rel of ["", ...w.expanded]) {
-        try { w.entries.set(rel, await fsx.listDir(rel ? this.abs(w, rel) : w.root, w.on)); }
-        catch (e) { if (rel) { w.expanded.delete(rel); w.entries.delete(rel); } else throw e; }
+      for (const rel of ["", ...expanded]) {
+        try { entries.set(rel, await fsx.listDir(rel ? join(root, rel) : root, w.on)); }
+        catch (e) { if (rel) { expanded.delete(rel); entries.delete(rel); } else throw e; }
+        if (moved()) return;
       }
-      w.marks = await fsx.gitMarks(w.root, w.on);
+      const marks = await fsx.gitMarks(root, w.on);
+      if (moved()) return;
+      w.marks = marks;
       w.error = null;
       this.watch(w, cx);
-    } catch (e) { w.error = String(e); }
-    finally { w.loading = false; this.touch(cx); }
+    } catch (e) { if (!moved()) w.error = String(e); }
+    finally { if (!moved()) w.loading = false; this.touch(cx); }
   }
 
   watch(w, cx) {
     if (w.on || w.watching) return;
     w.watching = true;
     w.watcher = this;
+    const entries = w.entries;
     cx.spawn(async (cx) => {
       try {
-        while (copies.has(this)) {
-          const paths = await watchFolder(w.root);
+        while (copies.has(this) && w.entries === entries) {
+          w.watch = watchFolder(w.root);
+          const paths = await w.watch;
+          if (w.entries !== entries) return;
           if (!this.visible()) { w.stale = true; continue; }
           const all = paths.includes(w.root);
           await this.refresh(w, cx);
           for (const tab of w.tabs) if (all || paths.includes(this.abs(w, tab.rel))) await this.checkDisk(w, tab, cx);
           this.touch(cx);
         }
-      } catch { w.watching = false; }
+      } catch { if (w.entries === entries) w.watching = false; }
     });
   }
 
@@ -526,11 +675,12 @@ export default class EditorMod extends View {
   expand(w, rel, cx) {
     w.expanded.add(rel);
     if (w.entries.has(rel) || w.pending.has(rel)) return cx.notify();
-    w.pending.add(rel);
+    const { entries, expanded, pending } = w, path = this.abs(w, rel);
+    pending.add(rel);
     cx.spawn(async (cx) => {
-      try { w.entries.set(rel, await fsx.listDir(this.abs(w, rel), w.on)); }
-      catch (e) { this.message = String(e); w.expanded.delete(rel); }
-      finally { w.pending.delete(rel); cx.notify(); }
+      try { entries.set(rel, await fsx.listDir(path, w.on)); }
+      catch (e) { this.message = String(e); expanded.delete(rel); }
+      finally { pending.delete(rel); cx.notify(); }
     });
   }
 
@@ -699,7 +849,8 @@ export default class EditorMod extends View {
       await fsx.writeFile(this.abs(w, tab.rel), value, tab.gone ? null : tab.disk, w.on);
       Object.assign(tab, { disk: value, dirty: tab.state.value() !== value, conflict: false, gone: false });
       this.message = `Saved ${base(tab.rel)}${w.on ? ` on ${w.on}` : ""}`;
-      w.marks = await fsx.gitMarks(w.root, w.on);
+      const root = w.root, marks = await fsx.gitMarks(root, w.on);
+      if (w.root === root) w.marks = marks;
       w.recentAt = 0;
       return true;
     } catch (e) {
@@ -746,6 +897,7 @@ export default class EditorMod extends View {
     else if (c === "zoom_in") this.zoom(w, tab, 1, cx);
     else if (c === "zoom_out") this.zoom(w, tab, -1, cx);
     else if (c === "zoom_reset") this.zoom(w, tab, 0, cx);
+    else if (c === "folder") this.folder?.id === w.id ? this.closeFolder(cx) : this.openFolder(w, cx);
     else if (c === "goto") this.goto ? (this.goto = null) : this.openGoto(w, cx);
     else if (c === "format") this.format(w, tab, cx);
     else if (c === "diff") this.toggleDiff(w, tab, cx);
@@ -778,20 +930,27 @@ export default class EditorMod extends View {
 
   openQuick(w, cx) {
     this.closeFind(cx, false);
+    this.folder = null;
     this.quick = { results: [], sel: 0 };
     this.qInput.set_value("");
     this.qInput.focus();
     if (!w.recent || Date.now() - (w.recentAt ?? 0) > 5000) {
       cx.spawn(async (cx) => {
-        w.recent = await fsx.recentChanges(w.root, w.on).catch(() => []);
+        const root = w.root, recent = await fsx.recentChanges(root, w.on).catch(() => []);
+        if (w.root !== root) return;
+        w.recent = recent;
         w.recentAt = Date.now();
         this.updateQuick(cx);
       });
     }
     if (w.files && Date.now() - w.filesAt < 30000) return this.updateQuick(cx);
     cx.spawn(async (cx) => {
-      try { w.files = await fsx.allFiles(w.root, w.on); w.filesAt = Date.now(); }
-      catch (e) { this.message = `Can't list files: ${e}`; w.files = []; }
+      const root = w.root;
+      let files = [];
+      try { files = await fsx.allFiles(root, w.on); }
+      catch (e) { this.message = `Can't list files: ${e}`; }
+      if (w.root !== root) return;
+      Object.assign(w, { files, filesAt: Date.now() });
       this.updateQuick(cx);
     });
   }
@@ -904,7 +1063,7 @@ export default class EditorMod extends View {
   }
 
   openFind(w, cx) {
-    this.quick = null;
+    this.quick = this.folder = null;
     this.send = null;
     const tab = w.tabs[w.active];
     const r = tab?.state?.selected_range();
@@ -1020,7 +1179,7 @@ export default class EditorMod extends View {
       const a = lineAt(r.start), b = lineAt(r.end > r.start && text[r.end - 1] === "\n" ? r.end - 1 : r.end);
       lines = a === b ? `${a}` : `${a}-${b}`;
     }
-    this.quick = null;
+    this.quick = this.folder = null;
     this.find = null;
     this.send = { rel, lines, agents: list, sel: 0, sending: false, error: null };
     this.sendInput.set_value("");
@@ -1157,8 +1316,9 @@ export default class EditorMod extends View {
     if (q.trim() && (!w.files || Date.now() - w.filesAt > 30000) && !w.listing) {
       w.listing = true;
       cx.spawn(async (cx) => {
-        try { w.files = await fsx.allFiles(w.root, w.on); w.filesAt = Date.now(); } catch { w.files = []; }
+        const root = w.root, files = await fsx.allFiles(root, w.on).catch(() => []);
         w.listing = false;
+        if (w.root === root) Object.assign(w, { files, filesAt: Date.now() });
         cx.notify();
       });
     }
@@ -1246,7 +1406,7 @@ export default class EditorMod extends View {
   openGoto(w, cx) {
     const tab = w.tabs[w.active];
     if (!tab?.state) { this.message = "Open a file first"; return cx.notify(); }
-    this.quick = this.find = this.send = null;
+    this.quick = this.find = this.send = this.folder = null;
     this.goto = {};
     this.gInput.set_value("");
     this.gInput.focus();
@@ -1330,9 +1490,10 @@ export default class EditorMod extends View {
         ? [["plus", "New File", () => this.startPrompt(w, "new-file", rel)], ["folder-plus", "New Folder", () => this.startPrompt(w, "new-folder", rel)]]
         : [["file", "Open", (cx) => this.open(w, rel, cx)], this.agentsHere().length > 0 && ["send", "Send to Agent…", (cx) => this.openSend(w, cx, rel)]],
       [["pencil", "Rename", () => this.startPrompt(w, "rename", parent(rel), rel)], !w.on && ["external", "Open in VS Code", (cx) => this.openVSCode(w, dir ? null : rel, cx)]],
+      dir ? [["folder", "Open as Root Folder", (cx) => this.chooseRoot(w, this.abs(w, rel), true, cx)]] : [],
       [["file", "Copy Path", (cx) => this.copyPath(w, rel, false, cx)], ["file", "Copy Relative Path", (cx) => this.copyPath(w, rel, true, cx)]],
       [["trash", "Delete", () => { this.menu = { rel, dir, x, y, confirm: true }; }, true]],
-    ].map((g) => g.filter(Boolean));
+    ].map((g) => g.filter(Boolean)).filter((g) => g.length);
     if (this.menu.confirm) {
       const btn = (id, label, danger, fn) => div().id(id).px(10).h(24).flex().items_center().rounded(5).cursor_pointer().text_size(12)
         .when(danger, (el) => el.bg(t.ansi1).text_color(t.background))
@@ -1423,7 +1584,12 @@ export default class EditorMod extends View {
           })
           .child(svg(ICON("search")).size(12).flex_none().text_color(t.dim))
           .child(div().flex_1().min_w(0).text_size(12).child(Input.new(this.filterInput)))))
-      .child(h_flex().h(24).flex_none().px(12).items_center().text_size(11).font_semibold().text_color(t.muted).child(div().truncate().child(rootName.toUpperCase())))
+      .child(h_flex().id("root-folder").h(24).flex_none().px(12).gap(4).items_center().text_size(11).font_semibold().text_color(t.muted).cursor_pointer()
+        .hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .tooltip(`${tilde(w.root ?? "")} · Change Root Folder (Ctrl+Alt+R)`)
+        .on_click((_e, cx) => { this.claim(); if (w.root) this.openFolder(w, cx); })
+        .child(div().min_w(0).truncate().child(rootName.toUpperCase()))
+        .child(svg(ICON("chevron-down")).size(12).flex_none().text_color(t.dim)))
       .child(v_flex().id("tree").flex_1().min_h(0).overflow_y_scrollbar().pb(8).text_size(13)
         .on_drop((ev, cx) => this.dropInto(w, "", ev.paths, cx))
         .children(this.filterHits(w) ? this.filterRows(t, w) : this.rows(t, w, "", 0, []))
@@ -1581,6 +1747,7 @@ export default class EditorMod extends View {
       .child(line("Ctrl+S", "Save"))
       .child(line("Ctrl+W", "Close tab"))
       .child(line("Ctrl+B", "Toggle explorer"))
+      .child(line("Ctrl+Alt+R", "Change root folder"))
       .when(this.follow, (el) => el.child(line("Ctrl+Alt+S", "Move right / below"))
         .child(line("Ctrl+Alt+F", "Float / dock")))
       .child(line("Ctrl+N", "New file"))
@@ -1618,6 +1785,29 @@ export default class EditorMod extends View {
           }))
           .when(!w.files, (el) => el.child(div().p(8).text_size(12).text_color(t.dim).child("Listing files…")))
           .when(Boolean(w.files) && !q.results.length, (el) => el.child(div().p(8).text_size(12).text_color(t.dim).child("No matching files")))));
+  }
+
+  folderBox(t) {
+    const f = this.folder;
+    const move = (by, cx) => { f.sel = Math.max(0, Math.min(f.results.length - 1, f.sel + by)); cx.notify(); cx.stop_propagation(); };
+    return h_flex().absolute().top(8).left(0).right(0).justify_center()
+      .child(v_flex().id("folder-box").w(560).max_h(420).rounded(8).bg(t.popover).border_1().border_color(t.border).shadow_lg().p(6).gap(4)
+        .on_key_down((e, cx) => {
+          const k = e.keystroke;
+          if (k === "escape") { this.closeFolder(cx); cx.stop_propagation(); }
+          else if (k === "down" || k === "ctrl-n") move(1, cx);
+          else if (k === "up") move(-1, cx);
+        })
+        .child(div().h(30).px(8).flex().items_center().rounded(6).bg(t.input).border_1().border_color(t.accent).child(Input.new(this.dInput)))
+        .child(v_flex().id("folder-list").max_h(360).overflow_y_scrollbar()
+          .children(f.results.map((r, i) => h_flex().id(`fd-${i}`).h(26).flex_none().px(8).gap(8).items_center().rounded(5).cursor_pointer()
+            .when(i === f.sel, (el) => el.bg(t.selected))
+            .when(i !== f.sel, (el) => el.hover((s) => s.bg(t.hover)))
+            .on_click((_e, cx) => this.pickFolder(cx, i))
+            .child(image(folderIcon(base(r.path))).size(17).flex_none())
+            .child(div().flex_none().text_size(13).text_color(t.foreground).child(r.follow ? "Follow the terminal" : base(r.path) || "/"))
+            .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(tilde(r.path)))))
+          .when(!f.results.length, (el) => el.child(div().p(8).text_size(12).text_color(t.dim).child(f.loading ? "Finding folders…" : "No matching folders")))));
   }
 
   render(cx) {
@@ -1699,6 +1889,7 @@ export default class EditorMod extends View {
           .child(this.iconButton(t, "place-float", float ? "dock" : "float", float ? "Dock Beside the Panes (Ctrl+Alt+F)" : "Float Over the Panes (Ctrl+Alt+F)", (cx) => this.setPlace("float", cx))))))
       .when(Boolean(float), (el) => el.child(this.floatHandle(t)))
       .when(Boolean(this.quick && w), (el) => el.child(this.quickBox(t, w)))
+      .when(Boolean(w && this.folder?.id === w.id), (el) => el.child(this.folderBox(t)))
       .when(Boolean(this.goto && w), (el) => el.child(this.gotoBox(t)))
       .when(Boolean(this.find && w), (el) => el.child(this.findBox(t, w)))
       .when(Boolean(this.send && w), (el) => el.child(this.sendBox(t, w)));
