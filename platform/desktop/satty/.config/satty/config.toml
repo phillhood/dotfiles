@@ -1,0 +1,12 @@
+[general]
+initial-tool = "marker"
+output-filename = "~/Pictures/Screenshots/annotated-%Y%m%d-%H%M%S.png"
+copy-command = "wl-copy --type image/png"
+actions-on-enter = ["save-to-file", "save-to-clipboard", "exit"]
+actions-on-escape = ["exit"]
+disable-notifications = true
+
+[style.marker]
+small = 18
+medium = 28
+large = 44

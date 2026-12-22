@@ -145,11 +145,14 @@ hl.window_rule({
 })
 
 hl.window_rule({
-	name = "swappy-float",
+	name = "satty-float",
 	match = {
-		class = "^swappy$",
+		class = "^com\\.gabm\\.satty$",
 	},
 	float = true,
+	center = true,
+	min_size = "1000 700",
+	opaque = true,
 })
 
 hl.window_rule({

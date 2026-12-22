@@ -55,6 +55,19 @@ silently stops matching. The previous matcher (empty class + empty title) also
 caught native X11 override-redirect popups such as Electron's `Menu.popup()`
 and dismissed them instantly; an exact class match cannot.
 
+### `satty-float`
+
+`scripts/snip.sh --edit` opens the snip in Satty for numbered annotations to hand to an agent. Enter saves
+to `~/Pictures/Screenshots`, copies the image and closes (the `satty` stow package). `min_size` stops Satty
+shrinking small snips to fit its toolbars, and `opaque` keeps the global window opacity from tinting the image.
+
+When a visible workspace has a fullscreen window, the script launches Satty on another monitor through exec
+rules (`monitor`, `center`). Moving it after it maps flashes it over the game, and keeps its old offset, which
+hangs it off the edge of the portrait monitor.
+
+Annotation sizes are in image pixels, and Satty zooms small snips up to fill the window, so the script passes
+`--annotation-size-factor` (0.4 to 1, from the snip size) to keep markers in proportion.
+
 ### WoW and Battle.net
 
 Both run under Wine/Proton, and only the title tells them apart, so every rule

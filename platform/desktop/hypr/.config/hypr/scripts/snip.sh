@@ -2,11 +2,11 @@
 # Region snip, Windows Snipping Tool style (bound to Super+Shift+S).
 #   1. slurp region selection
 #   2. grim captures it, copied to clipboard immediately
-#   3. with --edit (Ctrl+Super+Shift+S), opens in swappy; Ctrl+C re-copies edits, Ctrl+S saves
+#   3. with --edit (Ctrl+Super+Shift+S), opens in satty; Enter saves, copies and closes
 #
 # Gaming-aware: a true-fullscreen window (e.g. WoW) renders on top of floating
-# windows, so swappy would be hidden behind the game. When something is
-# fullscreen we relocate swappy to a monitor that isn't hosting it (the side
+# windows, so satty would be hidden behind the game. When something is
+# fullscreen we open satty on a monitor that isn't hosting it (the side
 # monitor), leaving the game untouched.
 
 tmp="$(mktemp --suffix=.png)"
@@ -49,28 +49,20 @@ fi
 wl-copy --type image/png < "$tmp"
 [ "$1" = "--edit" ] || exit 0
 
-# If anything is fullscreen, pick a monitor that isn't hosting it for the editor.
-target_mon=""
-fs_mon="$(hyprctl clients -j 2>/dev/null | jq -r 'first(.[] | select(.fullscreen != 0)) | .monitor')"
-if [ -n "$fs_mon" ] && [ "$fs_mon" != "null" ]; then
-    target_mon="$(hyprctl monitors -j 2>/dev/null | jq -r --argjson m "$fs_mon" \
-        'first(.[] | select(.id != $m)) | .name')"
+# Annotation sizes are image pixels; shrink them for snips smaller than the 1000x700 editor window.
+scale="$(jq -n --argjson w "$gw" --argjson h "$gh" '[1, ([0.4, $w / 1000, $h / 600] | max)] | min')"
+
+# If a visible workspace has a fullscreen window, open the editor on another monitor.
+mons="$(hyprctl monitors -j)"
+target_mon="$(hyprctl clients -j | jq -r --argjson mons "$mons" '
+    ([$mons[].activeWorkspace.id]) as $visible
+    | first(.[] | select(.fullscreen != 0 and (.workspace.id | IN($visible[])))) | .monitor as $fs
+    | first($mons[] | select(.id != $fs)) | .name')"
+
+if [ -n "$target_mon" ]; then
+    # Placement rules apply before the window maps; moving it afterwards flashes over the game.
+    trap 'rm -f "$full"' EXIT
+    hyprctl dispatch "hl.dsp.exec_cmd(\"satty --annotation-size-factor $scale -f '$tmp'; rm -f '$tmp'\", { monitor = \"$target_mon\", center = true })" >/dev/null
+else
+    satty --annotation-size-factor "$scale" -f "$tmp"
 fi
-
-# Open the editor (swappy reliably grabs focus on launch).
-swappy -f "$tmp" &
-sw=$!
-
-# Once swappy has focus, move it onto the non-fullscreen monitor. Guarding on
-# focus == swappy ensures we never accidentally move the game itself.
-if [ -n "$target_mon" ] && [ "$target_mon" != "null" ]; then
-    for _ in $(seq 1 20); do
-        if [ "$(hyprctl activewindow -j 2>/dev/null | jq -r '.class')" = "swappy" ]; then
-            hyprctl dispatch "hl.dsp.window.move({ monitor = \"$target_mon\" })" >/dev/null 2>&1
-            break
-        fi
-        sleep 0.1
-    done
-fi
-
-wait "$sw"
