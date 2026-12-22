@@ -181,6 +181,7 @@ export default class EditorMod extends View {
     cx.timer.every(30, (cx) => {
       if (front === this) {
         if (handOver) this.takeFocus();
+        this.focusOpened();
         if (this.seen !== changes) { this.seen = changes; cx.notify(); }
       }
       if (this.shownFocus && !(this.inner || this.handle.is_focused())) cx.notify();
@@ -239,6 +240,21 @@ export default class EditorMod extends View {
     const w = this.here(), tab = w?.tabs[w.active];
     if (was === "text" && tab?.state && tab.mode === "source") { this.inner = true; tab.state.focus(); }
     else this.handle.focus();
+  }
+
+  /** Takes the keyboard when the person opens the editor: at once, then in the open file's text once it has loaded. */
+  focusOpened() {
+    const at = shared("editor.focus");
+    if (!at) return;
+    if (Date.now() - at > 2000) return setShared("editor.focus", null);
+    if (!this.inPlace() || !editorShown()) return;
+    const w = this.here(), tab = w?.tabs[w.active];
+    if (this.opening === at && !this.handle.is_focused()) return setShared("editor.focus", null);
+    if (this.opening !== at) { this.opening = at; this.claim(); this.handle.focus(); }
+    const loading = !w?.restored || (tab && tab.mode === "source" && !tab.state && !tab.error && tab.kind !== "image" && tab.kind !== "pdf");
+    if (loading) return;
+    setShared("editor.focus", null);
+    if (tab?.state && tab.mode === "source") { this.inner = true; tab.state.focus(); }
   }
 
   /** Swaps where the editor shows ("dock": right or below) or how ("float": over the panes or beside them). */

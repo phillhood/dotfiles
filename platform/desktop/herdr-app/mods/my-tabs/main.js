@@ -144,6 +144,7 @@ export default class Tabs extends View {
 
   choosePanel(space, value, cx) {
     if (space) this.savePanel(space.id, value);
+    if (value === "editor") setShared("editor.focus", Date.now());
     this.showPanel(value, cx);
   }
 
