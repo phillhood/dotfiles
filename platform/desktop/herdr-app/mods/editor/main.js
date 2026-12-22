@@ -3,7 +3,7 @@ import { v_flex, h_flex, Editor, EditorState, InputState, Input, TextView, Popup
 import { kindOf, imagePreview, pdfPreview, sweep, formatBytes } from "./preview.js";
 import { fileIcon, folderIcon, loadIconTheme, showArrows } from "./icons.js";
 import { spaces, panes, props, theme, settings, watchFolder, nextCommand, exec, readTextFile, home, layout, agents, hc, run, shared, setShared, placement } from "herdr";
-import { findNode, dock, floating, floatOpen, shownPanel, showPanel, EDITOR_PX } from "./place.js";
+import { findNode, dock, floating, floatOpen, setPlacement, shownPanel, showPanel, EDITOR_PX } from "./place.js";
 import * as fsx from "./fsops.js";
 import { fuzzy } from "./fuzzy.js";
 import { rebase, typedFolder } from "./root.js";
@@ -155,7 +155,7 @@ export default class EditorMod extends View {
       if (this.message !== this.shownMessage) { this.shownMessage = this.message; this.messageAt = Date.now(); }
       else if (this.message && !/…$/.test(this.message) && Date.now() - this.messageAt > 6000) { this.message = this.shownMessage = null; cx.notify(); }
       const w = this.follow ? this.current(cx) : this.here();
-      if (w?.root && (this.cfgFor !== this.key(w) || !w.restored)) { this.applyCfg(w, cx); cx.notify(); }
+      if (w?.root && (this.cfgFor !== this.cfgId(w) || !w.restored)) { this.applyCfg(w, cx); cx.notify(); }
       const tab = w?.tabs[w.active];
       if (tab?.state && this.inner) {
         const at = tab.state.selected_range().start;
@@ -242,7 +242,7 @@ export default class EditorMod extends View {
     front = this;
     slotStore.adopt();
     this.claim();
-    this.cfgFor = w?.root ? this.key(w) : null;
+    this.cfgFor = w?.root ? this.cfgId(w) : null;
     if (w?.root) this.loadCfg(w);
     this.wasShown = false;
     this.loadFontSize();
@@ -279,8 +279,7 @@ export default class EditorMod extends View {
     handOver = this.inner ? "text" : "chrome";
     this.inner = false;
     this.drag = this.sizing = null;
-    if (what === "dock") setShared("editor.dock", dock() === "below" ? "right" : "below");
-    else setShared("editor.float", !floating());
+    setPlacement(what === "dock" ? { dock: dock() === "below" ? "right" : "below" } : { float: !floating() });
     showPanel("editor");
     this.wasShown = false;
     this.touch(cx);
@@ -387,7 +386,7 @@ export default class EditorMod extends View {
       const from = w.root;
       for (const tab of w.tabs) tab.rel = rebase(tab.rel, from, root);
       w.watch?.cancel();
-      w.movedFrom = this.key(w);
+      w.movedFrom = this.cfgId(w);
       Object.assign(w, {
         root, error: null, entries: new Map(), expanded: new Set(), pending: new Set(), marks: { files: {}, dirs: {}, ignored: new Set() },
         files: null, filesAt: 0, recent: null, recentAt: 0, loading: false, watching: false, watch: null,
@@ -481,20 +480,23 @@ export default class EditorMod extends View {
 
   abs(w, rel) { return rel.startsWith("/") ? rel : `${w.root}/${rel}`; }
 
-  /** Per folder (machine + repo root): panel width and height, explorer shown and width, wrap. */
+  /** Per folder (machine + repo root): explorer shown and width, wrap, and the panel size new herdr tabs start with. */
   key(w) { return `ws:${w.on ?? ""}:${w.root}`; }
+
+  /** The herdr tab and folder the loaded settings belong to. */
+  cfgId(w) { return `${w.id} ${this.key(w)}`; }
 
   /** Per herdr tab: open files and the active one. */
   tabsKey(w) { return `tabs:${w.id}`; }
 
   loadCfg(w) {
-    const c = readJSON(this.store, this.key(w), {});
+    const c = readJSON(this.store, this.key(w), {}), own = this.follow ? shared("editor.sizes")?.[w.id] : null;
     this.cfg = {
       explorer: c.explorer ?? true,
       explorerW: Math.min(EXPLORER_MAX, Math.max(EXPLORER_MIN, Number(c.explorerW) || Number(this.store.getItem("explorerW")) || EXPLORER_DEFAULT)),
       wrap: c.wrap ?? false,
-      panel: Number(c.panel) || null,
-      panelH: Number(c.panelH) || null,
+      panel: own?.right || Number(c.panel) || null,
+      panelH: own?.below || Number(c.panelH) || null,
     };
     this.legacyTabs = Array.isArray(c.tabs) && c.tabs.length ? { tabs: c.tabs, active: c.active } : null;
     this.showExplorer = this.cfg.explorer;
@@ -502,9 +504,10 @@ export default class EditorMod extends View {
   }
 
   saveCfg(w) {
-    if (!w?.root || !this.cfg || this.cfgFor !== this.key(w)) return;
+    if (!w?.root || !this.cfg || this.cfgFor !== this.cfgId(w)) return;
     Object.assign(this.cfg, { explorer: this.showExplorer, explorerW: this.explorerW });
     writeJSON(this.store, this.key(w), this.cfg);
+    this.shareSize(w);
   }
 
   saveTabs(w) {
@@ -517,9 +520,9 @@ export default class EditorMod extends View {
   /** Applies the folder's saved setup when the shown folder changes, and restores a herdr tab's files once. */
   applyCfg(w, cx) {
     if (!w?.root) return;
-    if (this.cfgFor !== this.key(w)) {
+    if (this.cfgFor !== this.cfgId(w)) {
       const { panel, panelH } = this.cfg, moved = w.movedFrom && w.movedFrom === this.cfgFor;
-      this.cfgFor = this.key(w);
+      this.cfgFor = this.cfgId(w);
       this.loadCfg(w);
       if (moved) { Object.assign(this.cfg, { panel, panelH }); this.saveCfg(w); }
       else this.fitPanel();
@@ -541,12 +544,12 @@ export default class EditorMod extends View {
     if (rels.length) { w.active = Math.min(Math.max(0, Number(saved.active) || 0), w.tabs.length - 1); this.saveTabs(w); }
   }
 
-  /** Shares the shown tab's saved sizes, so opening the editor starts at them (place.js). */
+  /** Saves the shown herdr tab's own sizes, which showing the editor starts at (place.js). */
   shareSize(w) {
-    if (!this.follow || !w?.root || this.cfgFor !== this.key(w)) return;
+    if (!this.follow || !w?.root || this.cfgFor !== this.cfgId(w)) return;
     const at = (side) => { const s = SIDES[side], px = this.cfg[s.cfg]; return px ? Math.min(s.max, Math.max(s.min, px)) : null; };
-    const next = { tab: w.id, right: at("right"), below: at("below") }, old = shared("editor.size");
-    if (old?.tab !== next.tab || old.right !== next.right || old.below !== next.below) setShared("editor.size", next);
+    const next = { right: at("right"), below: at("below") }, all = shared("editor.sizes"), old = all?.[w.id];
+    if (old?.right !== next.right || old.below !== next.below) setShared("editor.sizes", { ...all, [w.id]: next });
   }
 
   fitPanel() {
@@ -559,7 +562,7 @@ export default class EditorMod extends View {
 
   /** Remembers the panel size this workspace was last shown at. */
   notePanel(w) {
-    if (!w?.root || this.cfgFor !== this.key(w) || floating() || !editorShown() || Date.now() < (this.fitUntil ?? 0)) return;
+    if (!w?.root || this.cfgFor !== this.cfgId(w) || floating() || !editorShown() || Date.now() < (this.fitUntil ?? 0)) return;
     const side = SIDES[dock()], node = findNode(layout(), side.node), px = node?.size?.px;
     if (px && !node.hidden && px !== this.cfg[side.cfg]) { this.cfg[side.cfg] = px; this.saveCfg(w); }
   }

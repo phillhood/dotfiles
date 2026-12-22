@@ -2,7 +2,7 @@ import { View, div, svg, image } from "gpui-kit";
 import { Button, h_flex, Scrollbar, ScrollHandle } from "gpui-base";
 import { spaces, panes, checking, run, openOverlay, theme, window, shared, setShared, layout, settings, nextCommand } from "herdr";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
-import { shownPanel, showPanel } from "./place.js";
+import { misplaced, shownPanel, showPanel } from "./place.js";
 
 
 // Same as the agents mod: drops a status glyph, keeps a leading bracket or quote.
@@ -108,7 +108,7 @@ export default class Tabs extends View {
     const placed = this.dragLayout(shown);
     if (!placed) {
       this.drag = null;
-      if (!d.started) run("tab.select", { id: d.id });
+      if (!d.started) this.goTab(d.id);
       return;
     }
     d.phase = "settle";
@@ -124,10 +124,10 @@ export default class Tabs extends View {
     });
   }
 
-  savePanel(space, value) {
+  savePanel(tab, value) {
     const panels = savedPanels();
-    if (checking() || panels[space] === value) return;
-    localStorage.setItem("panels", JSON.stringify({ ...panels, [space]: value }));
+    if (checking() || panels[tab] === value) return;
+    localStorage.setItem("panels", JSON.stringify({ ...panels, [tab]: value }));
   }
 
   showPanel(value, cx) {
@@ -143,7 +143,8 @@ export default class Tabs extends View {
   }
 
   choosePanel(space, value, cx) {
-    if (space) this.savePanel(space.id, value);
+    const tab = space?.tabs.find(x => x.active)?.id;
+    if (tab) this.savePanel(tab, value);
     if (value === "editor") setShared("editor.focus", Date.now());
     this.showPanel(value, cx);
   }
@@ -172,7 +173,7 @@ export default class Tabs extends View {
   // most one every 100 ms so each shows.
   wheel(e) {
     if (e.delta_lines) {
-      if (e.delta_lines.y) run(e.delta_lines.y > 0 ? "tab.prev" : "tab.next");
+      if (e.delta_lines.y) this.stepTab(e.delta_lines.y > 0 ? -1 : 1);
       return;
     }
     const s = this.swipe, now = Date.now();
@@ -186,30 +187,67 @@ export default class Tabs extends View {
     s.acc -= Math.sign(s.acc) * need;
     s.steps++;
     s.last = now;
-    run(e.delta.y > 0 ? "tab.prev" : "tab.next");
+    this.stepTab(e.delta.y > 0 ? -1 : 1);
   }
 
-  // The first space follows the saved layout clicks. Only a space switch
-  // restores a panel from the tab row's own store.
+  shownTabs() { return spaces().find(s => s.active)?.tabs ?? []; }
+
+  // The tab being switched to, until the app shows it.
+  heading() {
+    const g = this.going;
+    return g && Date.now() - g.at < 300 && !this.shownTabs().find(tab => tab.id === g.tab)?.active ? g.tab : null;
+  }
+
+  // The panel a tab was last left with: "files", "changes", "editor" or null.
+  panelOf(tab) {
+    const stored = savedPanels()[tab];
+    return this.enabled?.includes(stored) ? stored : null;
+  }
+
+  // Shows a tab with its own panel already in place, so its panes are laid out once.
+  goTab(id) {
+    if (!id) return;
+    this.going = { tab: id, at: Date.now() };
+    const want = this.panelOf(id);
+    if (this.enabled && (want === "editor" || want !== shownPanel())) showPanel(want, id);
+    run("tab.select", { id });
+  }
+
+  stepTab(by) {
+    const heading = this.heading();
+    const tabs = this.shownTabs().filter(tab => !tab.settled || tab.active);
+    const at = tabs.findIndex(tab => heading ? tab.id === heading : tab.active);
+    if (at >= 0 && tabs.length > 1) this.goTab(tabs[(at + by + tabs.length) % tabs.length].id);
+  }
+
+  // Each tab has its own panel. The first tab shown follows the saved layout
+  // clicks. Only a tab switch restores a panel from the tab row's own store.
   syncPanel(space, root, enabled, cx) {
-    if (!space || !findNode(root, "panel")) return;
+    const tab = space?.tabs.find(x => x.active)?.id;
+    if (!tab || !findNode(root, "panel")) return;
+    this.enabled = enabled;
+    if (this.heading()) return;
     const now = shownPanel(root);
-    const stored = savedPanels()[space.id];
-    if (space.id !== this.space) {
-      const switching = this.space !== undefined;
-      this.space = space.id;
+    const stored = savedPanels()[tab];
+    if (tab !== this.tab) {
+      const switching = this.tab !== undefined;
+      this.tab = tab;
       this.pending = null;
-      const want = enabled.includes(stored) ? stored : null;
-      if (switching && want !== now) {
+      const want = this.panelOf(tab);
+      if (switching && (want !== now || now === "editor")) {
         this.showPanel(want, cx);
         return;
       }
     }
     if (this.pending && this.pending.want !== now) return;
+    if (now === "editor" && misplaced(root)) {
+      this.showPanel("editor", cx);
+      return;
+    }
     this.pending = null;
     // Keep choices for panels available in a different composition.
     if (now !== null || typeof stored !== "string" || enabled.includes(stored)) {
-      this.savePanel(space.id, now);
+      this.savePanel(tab, now);
     }
   }
 

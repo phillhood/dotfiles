@@ -185,10 +185,11 @@ the repo of that tab's first terminal. While no files are open the tree moves wi
 as does "Open as Root Folder" on a folder's right-click menu, and a picked root stays until "Follow
 the terminal" is picked. Files open during a move stay open on the same paths. Open files and the
 root are saved per Herdr tab id, which survives restarts.
-Panel width, whether the explorer is shown, explorer width and word wrap are saved per folder
-(machine and repo root), so tabs on the same repo share them; the panel opens at the shown tab's
-saved width, and keeps its width when the root moves. Both live in the editor's
-`localStorage`, kept separately in each app home. A preview tab
+Each tab also has its own place (right or below, docked or floating) and size, kept when the root
+moves. Which panel is open (editor, Files, Changes or none) is per tab too, kept by `my-tabs`. A new
+tab starts with none, and its editor docked on the right at the size last used in its folder. Whether
+the explorer is shown, explorer width and word wrap are saved per folder (machine and repo root), so
+tabs on the same repo share them. All of it is kept separately in each app home. A preview tab
 (opened with a single click, shown underlined) is replaced by the next preview until it is edited
 or double-clicked, and only the active preview is restored. Clicking a file path in a terminal opens
 it in the editor at the clicked line: `editor/link.js` is a file link handler listed after
@@ -240,9 +241,12 @@ The `phill` layout holds the editor four times: in `panel` (right), `editor-belo
 blocks. Only one shows. Moving it never uses `layout.set`, which would rewrite the tracked layout file
 that both homes share.
 
-- `place.js` decides which slot shows, from shared `editor.dock`, `editor.float` and `editor.open`.
+- `place.js` decides which slot shows, from shared `editor.places` and `editor.sizes` (both by Herdr tab
+  id) and `editor.open`. `my-tabs` restores the shown tab's panel and slot on a tab switch. Clicking or
+  scrolling the tab bar does it in the same step as the switch; shortcuts use Herdr's own `tab.*`
+  commands, so `my-tabs` corrects it a frame later and the panes can resize twice.
   Mods can't import from each other, so `editor` and `my-tabs` each carry a copy: keep them identical.
-- The slots share open files, unsaved text and undo in memory. Saved tabs and sizes are in shared
-  `editor.saved`, because Herdr gives each floating block its own `localStorage`.
+- The slots share open files, unsaved text and undo in memory. Saved tabs and folder settings are in
+  shared `editor.saved`, because Herdr gives each floating block its own `localStorage`.
 - `editor-room` fills the sheet's right and bottom margins to measure the area. A floating block sizes
   to its content and can't use percentages.
