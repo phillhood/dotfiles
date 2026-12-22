@@ -228,3 +228,16 @@ git restore .  # discard unwanted drift, or commit what you want to keep
 ```
 
 Re-running it later can silently replace committed config with stale local files.
+
+## herdr-app editor slots
+
+The `phill` layout holds the editor four times: in `panel` (right), `editor-below`, and two floating
+blocks. Only one shows. Moving it never uses `layout.set`, which would rewrite the tracked layout file
+that both homes share.
+
+- `place.js` decides which slot shows, from shared `editor.dock`, `editor.float` and `editor.open`.
+  Mods can't import from each other, so `editor` and `my-tabs` each carry a copy: keep them identical.
+- The slots share open files, unsaved text and undo in memory. Saved tabs and sizes are in shared
+  `editor.saved`, because Herdr gives each floating block its own `localStorage`.
+- `editor-room` fills the sheet's right and bottom margins to measure the area. A floating block sizes
+  to its content and can't use percentages.

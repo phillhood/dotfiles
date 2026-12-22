@@ -2,6 +2,7 @@ import { View, div, svg, image } from "gpui-kit";
 import { Button, h_flex, Scrollbar, ScrollHandle } from "gpui-base";
 import { spaces, panes, checking, run, openOverlay, theme, window, shared, setShared, layout, settings, nextCommand } from "herdr";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
+import { shownPanel, showPanel } from "./place.js";
 
 
 // Same as the agents mod: drops a status glyph, keeps a leading bracket or quote.
@@ -37,12 +38,6 @@ function mix(background, foreground, weight) {
   }).join("");
 }
 
-const EDITOR_PX = 760;
-
-function shownPanel(panel, body) {
-  return panel && !panel.hidden ? body?.active ?? null : null;
-}
-
 function savedPanels() {
   try {
     const panels = JSON.parse(localStorage.getItem("panels") ?? "{}");
@@ -57,9 +52,7 @@ export default class Tabs extends View {
       for (;;) {
         const c = String(await nextCommand()).replace(/^my-tabs[.:]/, "");
         if (c === "editor") {
-          const root = layout(), panel = findNode(root, "panel"), body = findNode(root, "panel-body");
-          const on = shownPanel(panel, body) === "editor";
-          this.choosePanel(spaces().find(p => p.active), on ? null : "editor", cx);
+          this.choosePanel(spaces().find(p => p.active), shownPanel() === "editor" ? null : "editor", cx);
         }
         cx.notify();
       }
@@ -146,14 +139,7 @@ export default class Tabs extends View {
       this.pending = null;
       cx.notify();
     });
-    if (value) {
-      run("layout.select", { stack: "panel-body", child: value });
-      const panel = findNode(layout(), "panel");
-      if (value === "editor" && (panel?.size?.px ?? 0) < EDITOR_PX) run("layout.resize", { id: "panel", px: EDITOR_PX });
-      run("layout.show", { id: "panel" });
-    } else {
-      run("layout.hide", { id: "panel" });
-    }
+    showPanel(value);
   }
 
   choosePanel(space, value, cx) {
@@ -204,9 +190,9 @@ export default class Tabs extends View {
 
   // The first space follows the saved layout clicks. Only a space switch
   // restores a panel from the tab row's own store.
-  syncPanel(space, panel, body, enabled, cx) {
-    if (!space || !panel) return;
-    const now = shownPanel(panel, body);
+  syncPanel(space, root, enabled, cx) {
+    if (!space || !findNode(root, "panel")) return;
+    const now = shownPanel(root);
     const stored = savedPanels()[space.id];
     if (space.id !== this.space) {
       const switching = this.space !== undefined;
@@ -326,10 +312,10 @@ export default class Tabs extends View {
         .when(c.active && !compact && !flat, el => el.child(foot("left").left(0)))
         .when(c.active && !compact && !flat, el => el.child(foot("right").right(0)));
     };
-    const panel = findNode(root, "panel"), body = findNode(root, "panel-body");
-    this.syncPanel(space, panel, body, enabled, cx);
+    this.syncPanel(space, root, enabled, cx);
+    const showing = shownPanel(root);
     const panelButton = (id, label, icon) => {
-      const on = panel && !panel.hidden && body?.active === id;
+      const on = showing === id;
       return h_flex().id(`panel-${id}`).h(28).px(9).gap(6).flex_none().items_center().rounded(7)
         .accessibility_label(label).when(!panelLabels, el => el.tooltip(label))
         .text_size(12.5).when(on, el => el.bg(t.selected)).text_color(on ? t.foreground : t.muted)

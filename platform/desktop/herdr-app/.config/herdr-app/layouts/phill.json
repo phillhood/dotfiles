@@ -36,6 +36,13 @@
             "gap": 4,
             "divider": null
           },
+          "sheet-row": {
+            "gap": 4,
+            "divider": null
+          },
+          "editor-below": {
+            "padding": 0
+          },
           "main": {
             "background": "chrome",
             "content": {
@@ -78,6 +85,13 @@
             "gap": 8,
             "divider": null
           },
+          "sheet-row": {
+            "gap": 8,
+            "divider": null
+          },
+          "editor-below": {
+            "padding": 0
+          },
           "main": {
             "background": "chrome",
             "content": {
@@ -119,6 +133,13 @@
             "corners": null,
             "gap": 12,
             "divider": null
+          },
+          "sheet-row": {
+            "gap": 12,
+            "divider": null
+          },
+          "editor-below": {
+            "padding": 0
           },
           "main": {
             "background": "chrome",
@@ -321,90 +342,144 @@
             },
             {
               "id": "sheet",
-              "type": "row",
+              "type": "column",
               "children": [
                 {
-                  "id": "main",
-                  "type": "block",
-                  "content": {
-                    "tab": "active",
-                    "pane": {
-                      "header": {
-                        "content": {
-                          "mod": "sheet-pane"
-                        },
-                        "height": 32,
-                        "program_background": true
-                      },
-                      "background": "background",
-                      "border": {
-                        "width": 1,
-                        "color": "background"
-                      },
-                      "focus": {
-                        "width": 1,
-                        "color": "accent"
-                      },
-                      "focus_lone": false,
-                      "veil": 0.15000000596046448,
-                      "gap": 1,
-                      "lone": true
-                    }
-                  },
-                  "background": "border"
-                },
-                {
-                  "id": "panel",
-                  "type": "column",
+                  "id": "sheet-row",
+                  "type": "row",
                   "children": [
                     {
-                      "id": "panel-body",
-                      "type": "stack",
+                      "id": "main",
+                      "type": "block",
+                      "content": {
+                        "tab": "active",
+                        "pane": {
+                          "header": {
+                            "content": {
+                              "mod": "sheet-pane"
+                            },
+                            "height": 32,
+                            "program_background": true
+                          },
+                          "background": "background",
+                          "border": {
+                            "width": 1,
+                            "color": "background"
+                          },
+                          "focus": {
+                            "width": 1,
+                            "color": "accent"
+                          },
+                          "focus_lone": false,
+                          "veil": 0.15000000596046448,
+                          "gap": 1,
+                          "lone": true
+                        }
+                      },
+                      "background": "border"
+                    },
+                    {
+                      "id": "panel",
+                      "type": "column",
                       "children": [
                         {
-                          "id": "files",
-                          "type": "block",
-                          "content": {
-                            "mod": "files",
-                            "props": {
-                              "bare": true
+                          "id": "panel-body",
+                          "type": "stack",
+                          "children": [
+                            {
+                              "id": "files",
+                              "type": "block",
+                              "content": {
+                                "mod": "files",
+                                "props": {
+                                  "bare": true
+                                }
+                              }
+                            },
+                            {
+                              "id": "changes",
+                              "type": "block",
+                              "content": {
+                                "mod": "changes",
+                                "props": {
+                                  "bare": true
+                                }
+                              }
+                            },
+                            {
+                              "id": "editor",
+                              "type": "block",
+                              "content": {
+                                "mod": "editor",
+                                "props": {
+                                  "follow": true
+                                }
+                              }
                             }
-                          }
-                        },
-                        {
-                          "id": "changes",
-                          "type": "block",
-                          "content": {
-                            "mod": "changes",
-                            "props": {
-                              "bare": true
-                            }
-                          }
-                        },
-                        {
-                          "id": "editor",
-                          "type": "block",
-                          "content": {
-                            "mod": "editor",
-                            "props": {
-                              "follow": true
-                            }
-                          }
+                          ],
+                          "active": "files"
                         }
                       ],
-                      "active": "files"
+                      "size": {
+                        "px": 368
+                      },
+                      "min": 280,
+                      "max": 1400,
+                      "hidden": true,
+                      "padding": [
+                        1,
+                        0
+                      ]
                     }
                   ],
-                  "size": {
-                    "px": 368
+                  "divider": {
+                    "width": 1,
+                    "color": "border"
+                  }
+                },
+                {
+                  "id": "editor-below",
+                  "type": "block",
+                  "content": {
+                    "mod": "editor",
+                    "props": {
+                      "follow": true
+                    }
                   },
-                  "min": 280,
+                  "size": {
+                    "px": 360
+                  },
+                  "min": 160,
                   "max": 1400,
                   "hidden": true,
                   "padding": [
-                    1,
-                    0
+                    0,
+                    1
                   ]
+                }
+              ],
+              "floating": [
+                {
+                  "id": "editor-float-right",
+                  "content": {
+                    "mod": "editor",
+                    "props": {
+                      "follow": true
+                    }
+                  },
+                  "edge": "right",
+                  "align": "center"
+                },
+                {
+                  "id": "editor-float-below",
+                  "content": {
+                    "mod": "editor",
+                    "props": {
+                      "follow": true
+                    }
+                  },
+                  "edge": "bottom",
+                  "align": "center"
                 }
               ],
               "background": "background",
@@ -424,8 +499,13 @@
             },
             {
               "id": "sheet-right-margin",
-              "type": "row",
-              "children": [],
+              "type": "block",
+              "content": {
+                "mod": "editor-room",
+                "props": {
+                  "side": "height"
+                }
+              },
               "size": {
                 "px": 8
               }
@@ -435,8 +515,13 @@
         },
         {
           "id": "work-bottom",
-          "type": "row",
-          "children": [],
+          "type": "block",
+          "content": {
+            "mod": "editor-room",
+            "props": {
+              "side": "width"
+            }
+          },
           "size": {
             "px": 8
           }

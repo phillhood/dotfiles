@@ -2,7 +2,8 @@ import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, InputState, Input, TextView, Popup } from "gpui-base";
 import { kindOf, imagePreview, pdfPreview, sweep, formatBytes } from "./preview.js";
 import { fileIcon, folderIcon, loadIconTheme, showArrows } from "./icons.js";
-import { spaces, panes, props, theme, settings, watchFolder, nextCommand, exec, readTextFile, home, layout, agents, hc, run, shared, setShared } from "herdr";
+import { spaces, panes, props, theme, settings, watchFolder, nextCommand, exec, readTextFile, home, layout, agents, hc, run, shared, setShared, placement } from "herdr";
+import { findNode, dock, floating, floatOpen, shownPanel, showPanel, EDITOR_PX } from "./place.js";
 import * as fsx from "./fsops.js";
 import { fuzzy } from "./fuzzy.js";
 
@@ -24,7 +25,11 @@ const NAMES = {
   gemfile: "ruby", rakefile: "ruby", "cargo.lock": "yaml",
 };
 const EXPLORER_MIN = 160, EXPLORER_MAX = 700, EXPLORER_DEFAULT = 250;
-const PANEL_MIN = 280, PANEL_MAX = 1400;
+const SIDES = {
+  right: { node: "panel", cfg: "panel", min: 280, max: 1400, start: EDITOR_PX },
+  below: { node: "editor-below", cfg: "panelH", min: 160, max: 1400, start: 360 },
+};
+const FLOAT_INSET = 12, FLOAT_FRAME = 12, SHEET_MARGIN = 8;
 const FONT_MIN = 8, FONT_MAX = 32, FONT_DEFAULT = 13;
 const tilde = (p) => (p === home() || p.startsWith(home() + "/") ? "~" + p.slice(home().length) : p);
 const mono = () => { const s = settings(); return String(s.font_family ?? s.font ?? "monospace"); };
@@ -34,10 +39,27 @@ const syntaxColors = (t) => Object.fromEntries(Object.entries({
   number: t.ansi1, constant: t.ansi1, boolean: t.ansi1, variable: t.foreground, operator: t.ansi6, punctuation: t.muted,
   heading: t.ansi4, strong: t.ansi3, emphasis: t.ansi5, code: t.ansi2, quote: t.dim, list: t.ansi6, link: t.ansi4,
 }).filter(([, c]) => hex(c)));
-const readJSON = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key) ?? "null") ?? fallback; } catch { return fallback; } };
-const writeJSON = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} };
+const readJSON = (store, key, fallback) => { try { return JSON.parse(store.getItem(key) ?? "null") ?? fallback; } catch { return fallback; } };
+const writeJSON = (store, key, value) => { try { store.setItem(key, JSON.stringify(value)); } catch {} };
+
+/** Storage for the layout's slots. Herdr gives a floating slot its own `localStorage`, so they share this instead. */
+const slotStore = {
+  getItem: (key) => shared("editor.saved")?.[key] ?? null,
+  setItem: (key, value) => { if (slotStore.getItem(key) !== value) setShared("editor.saved", { ...shared("editor.saved"), [key]: value }); },
+  removeItem: (key) => { const { [key]: old, ...rest } = shared("editor.saved") ?? {}; if (old !== undefined) setShared("editor.saved", rest); },
+  /** Takes over what the docked editor kept in `localStorage`, once. */
+  adopt: () => {
+    if (shared("editor.saved") || placement()) return;
+    const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
+    setShared("editor.saved", Object.fromEntries(keys.map((key) => [key, localStorage.getItem(key)])));
+  },
+};
 const copies = new Set();
 let activeCopy = null;
+
+/** The layout's editor slots (right, below, floating) are copies that share these workspaces; `front` is the one on screen. */
+const followed = new Map();
+let front = null, changes = 0, handOver = null;
 
 const base = (rel) => rel.slice(rel.lastIndexOf("/") + 1);
 const parent = (rel) => (rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "");
@@ -52,23 +74,7 @@ const langOf = (rel) => {
   return LANG[ext] ?? ext;
 };
 
-function editorVisible(node, shown = true) {
-  if (!node || node.hidden) return false;
-  if (node.content?.mod === "editor") return shown;
-  const kids = node.children ?? [];
-  if (node.type === "stack") {
-    const active = node.active ?? kids[0]?.id;
-    return kids.some((k) => editorVisible(k, shown && k.id === active));
-  }
-  return kids.some((k) => editorVisible(k, shown));
-}
-
-function findNode(node, id) {
-  if (!node) return null;
-  if (node.id === id) return node;
-  for (const k of node.children ?? []) { const f = findNode(k, id); if (f) return f; }
-  return null;
-}
+const editorShown = () => shownPanel() === "editor";
 
 function guessFolder(space) {
   const tabIds = new Set(space.tabs.map((t) => t.id));
@@ -85,7 +91,9 @@ export default class EditorMod extends View {
     this.follow = p.follow === true;
     this.fixedFolder = p.folder ?? null;
     this.spaceId = this.follow ? null : spaces().find((s) => s.active)?.id ?? null;
-    this.ws = new Map();
+    this.ws = this.follow ? followed : new Map();
+    this.store = this.follow ? slotStore : localStorage;
+    this.sizing = null;
     this.showExplorer = true;
     this.quick = null;
     this.prompt = null;
@@ -127,10 +135,11 @@ export default class EditorMod extends View {
     this.trackFocus(this.filterInput);
     this.cursor = -1;
     this.fontSize = FONT_DEFAULT;
-    try { this.fontSize = Math.min(FONT_MAX, Math.max(FONT_MIN, Number(localStorage.getItem("fontSize")) || FONT_DEFAULT)); } catch {}
+    this.loadFontSize();
     this.wheel = 0;
     sweep();
     cx.timer.every(250, (cx) => {
+      if (this.follow && front !== this) return;
       if (this.message !== this.shownMessage) { this.shownMessage = this.message; this.messageAt = Date.now(); }
       else if (this.message && !/…$/.test(this.message) && Date.now() - this.messageAt > 6000) { this.message = this.shownMessage = null; cx.notify(); }
       const w = this.here();
@@ -141,7 +150,7 @@ export default class EditorMod extends View {
         if (at !== this.cursor) { this.cursor = at; cx.notify(); }
       }
       this.takeLink(cx);
-      const shown = editorVisible(layout());
+      const shown = editorShown();
       if (shown && !this.wasShown) this.fitPanel();
       else if (w) this.notePanel(w);
       this.wasShown = shown;
@@ -157,6 +166,7 @@ export default class EditorMod extends View {
       }
     });
     cx.timer.every(10000, (cx) => {
+      if (this.follow && front !== this) return;
       const w = this.current(cx);
       if (!w?.root) return;
       if (!this.visible()) { w.stale = true; return; }
@@ -167,7 +177,12 @@ export default class EditorMod extends View {
       });
     });
     this.shownFocus = false;
+    this.seen = changes;
     cx.timer.every(30, (cx) => {
+      if (front === this) {
+        if (handOver) this.takeFocus();
+        if (this.seen !== changes) { this.seen = changes; cx.notify(); }
+      }
       if (this.shownFocus && !(this.inner || this.handle.is_focused())) cx.notify();
     });
   }
@@ -175,18 +190,84 @@ export default class EditorMod extends View {
   async close() {
     copies.delete(this);
     if (activeCopy === this) activeCopy = [...copies][0] ?? null;
-    for (const w of this.ws.values()) for (const tab of w.tabs) tab.state?.release();
+    if (front === this) front = null;
+    const last = !this.follow || ![...copies].some((c) => c.follow);
+    for (const w of this.ws.values()) {
+      if (w.watcher === this) { w.watching = false; w.watcher = null; }
+      for (const tab of w.tabs) {
+        if (!tab.state || (!last && tab.owner !== this)) continue;
+        if (!last) try { tab.text = tab.state.value(); } catch { tab.text = tab.disk; }
+        tab.state.release();
+        tab.state = null;
+      }
+    }
+    if (last) this.ws.clear();
+    changes++;
   }
 
   claim() { activeCopy = this; }
 
+  /** Repaints whichever copy is on screen: work started by one copy can finish after another took over. */
+  touch(cx) {
+    changes++;
+    cx.notify();
+  }
+
+  /** Whether this copy is the slot the editor is set to show in. */
+  inPlace() {
+    if (!this.follow) return true;
+    const spot = placement();
+    if (!spot) return !floatOpen();
+    return floatOpen() && spot.edge === (dock() === "below" ? "bottom" : "right");
+  }
+
+  /** Makes this copy the one on screen, with the settings the previous one saved. */
+  comeForward(w) {
+    if (!this.follow || front === this) return;
+    front = this;
+    slotStore.adopt();
+    this.claim();
+    this.cfgFor = w?.root ? this.key(w) : null;
+    if (w?.root) this.loadCfg(w);
+    this.wasShown = false;
+    this.loadFontSize();
+  }
+
+  takeFocus() {
+    const was = handOver;
+    handOver = null;
+    const w = this.here(), tab = w?.tabs[w.active];
+    if (was === "text" && tab?.state && tab.mode === "source") { this.inner = true; tab.state.focus(); }
+    else this.handle.focus();
+  }
+
+  /** Swaps where the editor shows ("dock": right or below) or how ("float": over the panes or beside them). */
+  setPlace(what, cx) {
+    if (!this.follow) { this.message = "Only the editor panel can move"; return cx.notify(); }
+    const w = this.here();
+    if (w && !floating()) this.notePanel(w);
+    handOver = this.inner ? "text" : "chrome";
+    this.inner = false;
+    this.drag = this.sizing = null;
+    if (what === "dock") setShared("editor.dock", dock() === "below" ? "right" : "below");
+    else setShared("editor.float", !floating());
+    showPanel("editor");
+    this.wasShown = false;
+    this.touch(cx);
+  }
+
   visible() {
-    return this.fixedFolder !== null || !this.follow ? true : editorVisible(layout());
+    return this.fixedFolder !== null || !this.follow ? true : editorShown();
   }
 
   trackFocus(state) {
-    state.on("focus", (_e, cx) => { this.claim(); this.inner = true; cx.notify(); });
-    state.on("blur", (_e, cx) => { this.inner = false; cx.notify(); });
+    const holder = () => (this.follow && front ? front : this);
+    state.on("focus", (_e, cx) => { const c = holder(); c.claim(); c.inner = true; this.touch(cx); });
+    state.on("blur", (_e, cx) => { holder().inner = false; this.touch(cx); });
+  }
+
+  loadFontSize() {
+    try { this.fontSize = Math.min(FONT_MAX, Math.max(FONT_MIN, Number(this.store.getItem("fontSize")) || FONT_DEFAULT)); } catch {}
   }
 
   focusChrome(cx) {
@@ -241,7 +322,7 @@ export default class EditorMod extends View {
         w.root = (await fsx.gitTop(folder, on)) ?? folder;
         await this.refresh(w, cx);
       } catch (e) { w.error = String(e); }
-      cx.notify();
+      this.touch(cx);
     });
     return w;
   }
@@ -253,19 +334,20 @@ export default class EditorMod extends View {
 
   abs(w, rel) { return rel.startsWith("/") ? rel : `${w.root}/${rel}`; }
 
-  /** Per folder (machine + repo root): panel width, explorer shown and width, wrap. */
+  /** Per folder (machine + repo root): panel width and height, explorer shown and width, wrap. */
   key(w) { return `ws:${w.on ?? ""}:${w.root}`; }
 
   /** Per herdr tab: open files and the active one. */
   tabsKey(w) { return `tabs:${w.id}`; }
 
   loadCfg(w) {
-    const c = readJSON(this.key(w), {});
+    const c = readJSON(this.store, this.key(w), {});
     this.cfg = {
       explorer: c.explorer ?? true,
-      explorerW: Math.min(EXPLORER_MAX, Math.max(EXPLORER_MIN, Number(c.explorerW) || Number(localStorage.getItem("explorerW")) || EXPLORER_DEFAULT)),
+      explorerW: Math.min(EXPLORER_MAX, Math.max(EXPLORER_MIN, Number(c.explorerW) || Number(this.store.getItem("explorerW")) || EXPLORER_DEFAULT)),
       wrap: c.wrap ?? false,
       panel: Number(c.panel) || null,
+      panelH: Number(c.panelH) || null,
     };
     this.legacyTabs = Array.isArray(c.tabs) && c.tabs.length ? { tabs: c.tabs, active: c.active } : null;
     this.showExplorer = this.cfg.explorer;
@@ -275,14 +357,14 @@ export default class EditorMod extends View {
   saveCfg(w) {
     if (!w?.root || !this.cfg || this.cfgFor !== this.key(w)) return;
     Object.assign(this.cfg, { explorer: this.showExplorer, explorerW: this.explorerW });
-    writeJSON(this.key(w), this.cfg);
+    writeJSON(this.store, this.key(w), this.cfg);
   }
 
   saveTabs(w) {
     if (!w?.root || !w.restored) return;
     const kept = w.tabs.filter((t) => !t.temp || t === w.tabs[w.active]);
-    if (!kept.length) { try { localStorage.removeItem(this.tabsKey(w)); } catch {} return; }
-    writeJSON(this.tabsKey(w), { tabs: kept.map((t) => t.rel), active: kept.indexOf(w.tabs[w.active]) });
+    if (!kept.length) { try { this.store.removeItem(this.tabsKey(w)); } catch {} return; }
+    writeJSON(this.store, this.tabsKey(w), { tabs: kept.map((t) => t.rel), active: kept.indexOf(w.tabs[w.active]) });
   }
 
   /** Applies the folder's saved setup when the shown folder changes, and restores a herdr tab's files once. */
@@ -296,13 +378,13 @@ export default class EditorMod extends View {
     for (const tab of w.tabs) tab.state?.set_soft_wrap(this.cfg.wrap);
     if (w.restored) return;
     w.restored = true;
-    let saved = readJSON(this.tabsKey(w), null);
+    let saved = readJSON(this.store, this.tabsKey(w), null);
     if (!saved && this.legacyTabs) {
       saved = this.legacyTabs;
       this.legacyTabs = null;
-      const c = readJSON(this.key(w), {});
+      const c = readJSON(this.store, this.key(w), {});
       delete c.tabs; delete c.active;
-      writeJSON(this.key(w), c);
+      writeJSON(this.store, this.key(w), c);
     }
     const rels = Array.isArray(saved?.tabs) ? saved.tabs.slice(0, 20) : [];
     for (const rel of rels) this.open(w, rel, cx, null, false, true);
@@ -310,18 +392,63 @@ export default class EditorMod extends View {
   }
 
   fitPanel() {
-    const want = this.cfg?.panel;
-    if (!want || !editorVisible(layout())) return;
-    const panel = findNode(layout(), "panel");
-    const px = Math.min(PANEL_MAX, Math.max(PANEL_MIN, want));
-    if (panel && Math.abs((panel.size?.px ?? 0) - px) > 2) { this.fitUntil = Date.now() + 1500; run("layout.resize", { id: "panel", px }); }
+    const side = SIDES[dock()], want = this.cfg?.[side.cfg];
+    if (!want || floating() || !editorShown()) return;
+    const panel = findNode(layout(), side.node);
+    const px = Math.min(side.max, Math.max(side.min, want));
+    if (panel && Math.abs((panel.size?.px ?? 0) - px) > 2) { this.fitUntil = Date.now() + 1500; run("layout.resize", { id: side.node, px }); }
   }
 
-  /** Remembers the panel width this workspace was last shown at. */
+  /** Remembers the panel size this workspace was last shown at. */
   notePanel(w) {
-    if (!w?.root || this.cfgFor !== this.key(w) || !editorVisible(layout()) || Date.now() < (this.fitUntil ?? 0)) return;
-    const px = findNode(layout(), "panel")?.size?.px;
-    if (px && px !== this.cfg.panel) { this.cfg.panel = px; this.saveCfg(w); }
+    if (!w?.root || this.cfgFor !== this.key(w) || floating() || !editorShown() || Date.now() < (this.fitUntil ?? 0)) return;
+    const side = SIDES[dock()], node = findNode(layout(), side.node), px = node?.size?.px;
+    if (px && !node.hidden && px !== this.cfg[side.cfg]) { this.cfg[side.cfg] = px; this.saveCfg(w); }
+  }
+
+  /** The floating editor's size: its docked width (or height), and all of the area's other side. */
+  floatSize() {
+    const side = SIDES[dock()], below = dock() === "below";
+    const margins = 2 * FLOAT_INSET, left = findNode(layout(), "sheet-left-margin");
+    const room = {
+      width: (shared("editor.room.width") ?? 1200) - SHEET_MARGIN * (left && !left.hidden ? 2 : 1) - margins - 2,
+      height: (shared("editor.room.height") ?? 800) - margins - FLOAT_FRAME,
+    };
+    const along = below ? room.height : room.width;
+    const size = Math.round(Math.min(along, Math.max(side.min, Math.min(side.max, this.cfg[side.cfg] ?? side.start))));
+    return below ? { width: room.width, height: size } : { width: size, height: room.height };
+  }
+
+  floatDrag(e, cx) {
+    const d = this.sizing;
+    if (!d) return;
+    if (e.pressed_button !== "left") return this.endSizing(cx);
+    const side = SIDES[dock()], at = dock() === "below" ? e.position.y : e.position.x;
+    const px = Math.round(Math.max(side.min, Math.min(side.max, d.size + (d.at - at) / settings().zoom)));
+    if (px !== this.cfg[side.cfg]) { this.cfg[side.cfg] = px; cx.notify(); }
+  }
+
+  endSizing(cx) {
+    if (!this.sizing) return;
+    this.sizing = null;
+    this.saveCfg(this.here());
+    cx.notify();
+  }
+
+  /** The floating editor's inner edge, dragged to resize it (docked, the layout's own divider does this). */
+  floatHandle(t) {
+    const below = dock() === "below";
+    return div().id("float-resize").absolute().left(0).top(0)
+      .map((el) => (below ? el.right(0).h(6).cursor_row_resize() : el.bottom(0).w(6).cursor_col_resize()))
+      .hover((s) => s.bg(t.accent))
+      .when(Boolean(this.sizing), (el) => el.bg(t.accent))
+      .on_mouse_down("left", (e, cx) => {
+        cx.stop_propagation();
+        this.claim();
+        const size = this.floatSize();
+        this.sizing = { at: below ? e.position.y : e.position.x, size: below ? size.height : size.width };
+        cx.notify();
+      });
   }
 
   async refresh(w, cx) {
@@ -336,12 +463,13 @@ export default class EditorMod extends View {
       w.error = null;
       this.watch(w, cx);
     } catch (e) { w.error = String(e); }
-    finally { w.loading = false; cx.notify(); }
+    finally { w.loading = false; this.touch(cx); }
   }
 
   watch(w, cx) {
     if (w.on || w.watching) return;
     w.watching = true;
+    w.watcher = this;
     cx.spawn(async (cx) => {
       try {
         while (copies.has(this)) {
@@ -350,7 +478,7 @@ export default class EditorMod extends View {
           const all = paths.includes(w.root);
           await this.refresh(w, cx);
           for (const tab of w.tabs) if (all || paths.includes(this.abs(w, tab.rel))) await this.checkDisk(w, tab, cx);
-          cx.notify();
+          this.touch(cx);
         }
       } catch { w.watching = false; }
     });
@@ -452,7 +580,7 @@ export default class EditorMod extends View {
       } catch (e) {
         tab.error = String(e).includes("Binary") ? "Binary file: can't edit here" : `Can't open: ${String(e).replace(/^Error: /, "")}`;
       }
-      cx.notify();
+      this.touch(cx);
     });
   }
 
@@ -470,10 +598,11 @@ export default class EditorMod extends View {
       syntax: syntaxColors(theme()),
     });
     tab.fontSize = this.fontSize;
+    tab.owner = this;
     tab.state.on("change", (_e, cx) => {
       const dirty = tab.state.value() !== tab.disk;
       if (dirty && tab.temp) { tab.temp = false; this.saveTabs(w); }
-      if (dirty !== tab.dirty) { tab.dirty = dirty; cx.notify(); }
+      if (dirty !== tab.dirty) { tab.dirty = dirty; this.touch(cx); }
     });
     this.trackFocus(tab.state);
     if (old) {
@@ -488,7 +617,7 @@ export default class EditorMod extends View {
     const next = Math.min(FONT_MAX, Math.max(FONT_MIN, Math.round(size)));
     if (next === this.fontSize) return;
     this.fontSize = next;
-    try { localStorage.setItem("fontSize", String(next)); } catch {}
+    try { this.store.setItem("fontSize", String(next)); } catch {}
     this.message = `Text size ${next}px`;
   }
 
@@ -528,7 +657,7 @@ export default class EditorMod extends View {
         tab.preview = tab.kind === "pdf" ? await pdfPreview(abs) : await imagePreview(abs);
         tab.error = null;
       } catch (e) { tab.error = `Can't preview: ${String(e).replace(/^Error: /, "")}`; }
-      cx.notify();
+      this.touch(cx);
     });
   }
 
@@ -561,7 +690,7 @@ export default class EditorMod extends View {
       if (e?.stale) { tab.conflict = true; this.message = "The file changed on disk since it was opened"; }
       else this.message = `Save failed: ${String(e?.message ?? e)}`;
       return false;
-    } finally { tab.saving = false; cx.notify(); }
+    } finally { tab.saving = false; this.touch(cx); }
   }
 
   async overwrite(w, tab, cx) {
@@ -586,6 +715,8 @@ export default class EditorMod extends View {
   }
 
   command(c, cx) {
+    if (this.follow && (front !== this || !this.inPlace())) return;
+    if (c === "dock" || c === "float") return this.setPlace(c, cx);
     if (c === "focus") { this.claim(); this.handle.focus(); return; }
     if (activeCopy && activeCopy !== this && copies.has(activeCopy)) return;
     const w = this.current(cx);
@@ -977,7 +1108,7 @@ export default class EditorMod extends View {
     cx.spawn(async (cx) => {
       try { const abs = this.abs(w, tab.rel), inside = abs.startsWith(w.root + "/"); tab.diff = await fsx.diff(inside ? w.root : parent(abs), inside ? abs.slice(w.root.length + 1) : base(abs), w.on); tab.diffError = null; }
       catch (e) { tab.diffError = String(e?.message ?? e); }
-      cx.notify();
+      this.touch(cx);
     });
   }
 
@@ -1434,6 +1565,8 @@ export default class EditorMod extends View {
       .child(line("Ctrl+S", "Save"))
       .child(line("Ctrl+W", "Close tab"))
       .child(line("Ctrl+B", "Toggle explorer"))
+      .when(this.follow, (el) => el.child(line("Ctrl+Alt+S", "Move right / below"))
+        .child(line("Ctrl+Alt+F", "Float / dock")))
       .child(line("Ctrl+N", "New file"))
       .child(line("Ctrl+Alt+O", "Open in VS Code"))
       .child(line("Right-click", "File actions"));
@@ -1472,8 +1605,12 @@ export default class EditorMod extends View {
   }
 
   render(cx) {
+    if (!this.inPlace()) return div();
     const t = theme();
     const w = this.current(cx);
+    this.comeForward(w);
+    const float = this.follow && floatOpen() ? this.floatSize() : null;
+    const below = dock() === "below";
     if (w?.stale && w.root && this.visible()) {
       w.stale = false;
       cx.spawn(async (cx) => {
@@ -1483,15 +1620,19 @@ export default class EditorMod extends View {
       });
     }
     const tab = w?.tabs[w.active];
+    if (tab && !tab.state && tab.text != null) { this.makeState(w, tab, tab.text); tab.text = null; }
     const body = tab?.mode === "diff" ? this.diffBody(t, w, tab) : this.body(t, w, tab);
     const banner = w ? this.banner(t, w, tab) : null;
     const focus = this.inner || this.handle.is_focused();
     this.shownFocus = focus;
     const hint = focus && !this.inner && tab?.state && tab.mode === "source" ? "Click in the file to edit" : null;
     const where = tab?.mode === "source" ? this.lineCol(tab) : null;
-    return v_flex().id("editor-root").relative().size_full().min_h(0).bg(t.background).text_color(t.foreground).track_focus(this.handle)
+    return v_flex().id("editor-root").relative().map((el) => (float ? el.w(float.width).h(float.height) : el.size_full())).min_h(0).bg(t.background).text_color(t.foreground).track_focus(this.handle)
       .rounded(10).border_1().border_color(focus ? t.accent : t.border).overflow_hidden()
-      .on_mouse_down("left", () => { this.claim(); this.endDrag(); })
+      .on_mouse_down("left", (_e, cx) => { this.claim(); this.endDrag(); if (float) cx.stop_propagation(); })
+      .when(Boolean(float), (el) => el
+        .on_window_mouse_move((e, cx) => this.floatDrag(e, cx))
+        .on_window_mouse_up("left", (_e, cx) => this.endSizing(cx)))
       .on_key_down((e, cx) => { if (this.menu && e.keystroke === "escape") { this.menu = null; cx.notify(); } })
       .on_mouse_move((e, cx) => {
         if (this.pan) {
@@ -1536,7 +1677,11 @@ export default class EditorMod extends View {
           .text_color(this.cfg.wrap ? t.muted : t.dim).tooltip("Word wrap (Alt+Z)")
           .on_click((_e, cx) => { this.toggleWrap(w); cx.notify(); }).child(this.cfg.wrap ? "Wrap" : "No wrap")))
         .when(Boolean(tab), (el) => el.child(div().flex_none().child(this.info(tab))))
-        .when(Boolean(tab?.dirty), (el) => el.child(div().flex_none().text_color(t.ansi3).child("unsaved"))))
+        .when(Boolean(tab?.dirty), (el) => el.child(div().flex_none().text_color(t.ansi3).child("unsaved")))
+        .when(this.follow, (el) => el.child(h_flex().flex_none().gap(2)
+          .child(this.iconButton(t, "place-dock", below ? "panel-right" : "panel-bottom", below ? "Move to the Right (Ctrl+Alt+S)" : "Move Below (Ctrl+Alt+S)", (cx) => this.setPlace("dock", cx)))
+          .child(this.iconButton(t, "place-float", float ? "dock" : "float", float ? "Dock Beside the Panes (Ctrl+Alt+F)" : "Float Over the Panes (Ctrl+Alt+F)", (cx) => this.setPlace("float", cx))))))
+      .when(Boolean(float), (el) => el.child(this.floatHandle(t)))
       .when(Boolean(this.quick && w), (el) => el.child(this.quickBox(t, w)))
       .when(Boolean(this.goto && w), (el) => el.child(this.gotoBox(t)))
       .when(Boolean(this.find && w), (el) => el.child(this.findBox(t, w)))
