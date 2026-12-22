@@ -190,7 +190,7 @@ worktree, and is refused while any has unsaved edits. Open files and the root ar
 id, which survives restarts.
 Each tab also has its own place (right or below, docked or floating) and size, kept when the root
 moves. Which panel is open (editor, Files, Changes or none) is per tab too, kept by `my-tabs`. A new
-tab starts with none, and its editor docked on the right at the size last used in its folder. Whether
+tab starts with none, and its editor floating on the right at the size last used in its folder. Whether
 the explorer is shown, explorer width and word wrap are saved per folder (machine and repo root), so
 tabs on the same repo share them, as do the repo's worktrees. All of it is kept separately in each
 app home. Images on another machine are copied over `exec` into `<app home>/data/editor/preview/`
@@ -255,3 +255,8 @@ that both homes share.
   shared `editor.saved`, because Herdr gives each floating block its own `localStorage`.
 - `editor-room` fills the sheet's right and bottom margins to measure the area. A floating block sizes
   to its content and can't use percentages.
+- A tab's root is only known once git answers, so its first draw uses the settings of the innermost saved
+  folder holding the terminal's folder. Waiting for git instead makes the editor visibly resize on opening.
+- Herdr draws a 1px border around a floating block and pads it 5px above and below, with no setting for
+  either. The floating editor cancels the padding with a negative margin and shows its own border only
+  while focused, so all four sides match.

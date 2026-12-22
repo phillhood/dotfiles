@@ -32,7 +32,7 @@ const SIDES = {
   below: { node: "editor-below", cfg: "panelH", min: 160, max: 1400, start: 360 },
 };
 const WT_ROW = 44, WT_LIST_MAX = 400;
-const FLOAT_INSET = 12, FLOAT_FRAME = 12, SHEET_MARGIN = 8;
+const FLOAT_INSET = 12, FLOAT_BORDER = 1, FLOAT_PAD_Y = 5, SHEET_MARGIN = 8;
 const FONT_MIN = 8, FONT_MAX = 32, FONT_DEFAULT = 13;
 const tilde = (p) => (p === home() || p.startsWith(home() + "/") ? "~" + p.slice(home().length) : p);
 const mono = () => { const s = settings(); return String(s.font_family ?? s.font ?? "monospace"); };
@@ -140,6 +140,7 @@ export default class EditorMod extends View {
     this.explorerW = EXPLORER_DEFAULT;
     this.cfg = { explorer: true, explorerW: EXPLORER_DEFAULT, wrap: false, panel: null, tabs: [], active: -1 };
     this.cfgFor = null;
+    this.due = null;
     this.goto = null;
     this.gInput = InputState.new({ placeholder: "Line, or line:column" });
     this.gInput.on("submit", (_e, cx) => this.pickGoto(cx));
@@ -163,7 +164,7 @@ export default class EditorMod extends View {
       if (this.message !== this.shownMessage) { this.shownMessage = this.message; this.messageAt = Date.now(); }
       else if (this.message && !/…$/.test(this.message) && Date.now() - this.messageAt > 6000) { this.message = this.shownMessage = null; cx.notify(); }
       const w = this.follow ? this.current(cx) : this.here();
-      if (w?.root && (this.cfgFor !== this.cfgId(w) || !w.restored)) { this.applyCfg(w, cx); cx.notify(); }
+      if (w?.root && (this.due || this.cfgFor !== this.cfgId(w) || !w.restored)) { this.applyCfg(w, cx); cx.notify(); }
       const tab = w?.tabs[w.active];
       if (tab?.state && this.inner) {
         const at = tab.state.selected_range().start;
@@ -353,9 +354,10 @@ export default class EditorMod extends View {
     const on = space.machine ?? null;
     w = { id, root: null, repo: null, worktrees: [], pinned: false, followed: null, on, error: null, entries: new Map(), expanded: new Set(), pending: new Set(), marks: { files: {}, dirs: {}, ignored: new Set() }, tabs: [], active: -1, files: null, filesAt: 0, loading: false, watching: false, restored: false };
     this.ws.set(id, w);
+    const saved = this.fixedFolder ? null : readJSON(this.store, this.tabsKey(w), null);
+    w.guess = this.savedFolder(on, saved?.root ?? this.fixedFolder ?? guessFolder(space));
     cx.spawn(async (cx) => {
       try {
-        const saved = this.fixedFolder ? null : readJSON(this.store, this.tabsKey(w), null);
         let root;
         if (saved?.root && (await fsx.isFolder(saved.root, on))) {
           w.pinned = saved.pinned === true;
@@ -551,7 +553,13 @@ export default class EditorMod extends View {
    * Per folder (machine + root, with a repo's worktrees sharing its main checkout's): explorer shown
    * and width, wrap, and the panel size new herdr tabs start with.
    */
-  key(w) { return `ws:${w.on ?? ""}:${w.repo ?? w.root}`; }
+  key(w) { return `ws:${w.on ?? ""}:${w.repo ?? w.root ?? w.guess}`; }
+
+  /** The innermost folder with saved settings that holds `path`, else `path`: the likely root while git is still being asked. */
+  savedFolder(on, path) {
+    for (let at = path; at; at = parent(at)) if (this.store.getItem(`ws:${on ?? ""}:${at}`)) return at;
+    return path;
+  }
 
   /** The herdr tab and folder the loaded settings belong to. */
   cfgId(w) { return `${w.id} ${this.key(w)}`; }
@@ -587,17 +595,29 @@ export default class EditorMod extends View {
     writeJSON(this.store, this.tabsKey(w), { tabs: kept.map((t) => t.rel), active: kept.indexOf(w.tabs[w.active]), root: w.root, pinned: w.pinned });
   }
 
+  /**
+   * Loads the shown workspace's settings when it or its folder changes. Safe while drawing: saving or
+   * resizing to match is left `due` for applyCfg. The panel size holds through a move or a wrong guess.
+   */
+  syncCfg(w) {
+    if (!w || this.cfgFor === this.cfgId(w)) return;
+    const { panel, panelH } = this.cfg, was = this.cfgFor;
+    const moved = Boolean(was) && w.movedFrom === was, guessed = Boolean(was) && w.guessedFor === was;
+    this.cfgFor = this.cfgId(w);
+    this.loadCfg(w);
+    if (moved || guessed) Object.assign(this.cfg, { panel, panelH });
+    this.due = moved ? "save" : "fit";
+    w.guessedFor = w.root ? null : this.cfgFor;
+    if (w.root) w.movedFrom = null;
+  }
+
   /** Applies the folder's saved setup when the shown folder changes, and restores a herdr tab's files once. */
   applyCfg(w, cx) {
     if (!w?.root) return;
-    if (this.cfgFor !== this.cfgId(w)) {
-      const { panel, panelH } = this.cfg, moved = w.movedFrom && w.movedFrom === this.cfgFor;
-      this.cfgFor = this.cfgId(w);
-      this.loadCfg(w);
-      if (moved) { Object.assign(this.cfg, { panel, panelH }); this.saveCfg(w); }
-      else this.fitPanel();
-      w.movedFrom = null;
-    }
+    this.syncCfg(w);
+    if (this.due === "save") this.saveCfg(w);
+    else if (this.due === "fit") this.fitPanel();
+    this.due = null;
     for (const tab of w.tabs) tab.state?.set_soft_wrap(this.cfg.wrap);
     if (w.restored) return;
     w.restored = true;
@@ -640,10 +660,10 @@ export default class EditorMod extends View {
   /** The floating editor's size: its docked width (or height), and all of the area's other side. */
   floatSize() {
     const side = SIDES[dock()], below = dock() === "below";
-    const margins = 2 * FLOAT_INSET, left = findNode(layout(), "sheet-left-margin");
+    const margins = 2 * (FLOAT_INSET + FLOAT_BORDER), left = findNode(layout(), "sheet-left-margin");
     const room = {
-      width: (shared("editor.room.width") ?? 1200) - SHEET_MARGIN * (left && !left.hidden ? 2 : 1) - margins - 2,
-      height: (shared("editor.room.height") ?? 800) - margins - FLOAT_FRAME,
+      width: (shared("editor.room.width") ?? 1200) - SHEET_MARGIN * (left && !left.hidden ? 2 : 1) - margins,
+      height: (shared("editor.room.height") ?? 800) - margins,
     };
     const along = below ? room.height : room.width;
     const size = Math.round(Math.min(along, Math.max(side.min, Math.min(side.max, this.cfg[side.cfg] ?? side.start))));
@@ -2045,6 +2065,7 @@ export default class EditorMod extends View {
     const t = theme();
     const w = this.current(cx);
     this.comeForward(w);
+    this.syncCfg(w);
     const float = this.follow && floatOpen() ? this.floatSize() : null;
     const below = dock() === "below";
     if (w?.stale && w.root && this.visible()) {
@@ -2063,8 +2084,8 @@ export default class EditorMod extends View {
     this.shownFocus = focus;
     const hint = focus && !this.inner && tab?.state && tab.mode === "source" ? "Click in the file to edit" : null;
     const where = tab?.mode === "source" ? this.lineCol(tab) : null;
-    return v_flex().id("editor-root").relative().map((el) => (float ? el.w(float.width).h(float.height) : el.size_full())).min_h(0).bg(t.background).text_color(t.foreground).track_focus(this.handle)
-      .rounded(10).border_1().border_color(focus ? t.accent : t.border).overflow_hidden()
+    return v_flex().id("editor-root").relative().map((el) => (float ? el.w(float.width).h(float.height).my(-FLOAT_PAD_Y) : el.size_full())).min_h(0).bg(t.background).text_color(t.foreground).track_focus(this.handle)
+      .rounded(float ? 11 : 10).border_1().border_color(focus ? t.accent : float ? t.background : t.border).overflow_hidden()
       .on_mouse_down("left", (_e, cx) => { this.claim(); this.endDrag(); if (float) cx.stop_propagation(); })
       .when(Boolean(float), (el) => el
         .on_window_mouse_move((e, cx) => this.floatDrag(e, cx))

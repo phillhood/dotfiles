@@ -14,7 +14,7 @@ const place = (tab) => shared("editor.places")?.[tab] ?? {};
 
 /** Where the editor goes in a herdr tab (default: the shown one): each has its own side, and its own floating or docked. */
 export const dock = (tab = shownTab()) => (place(tab).dock === "below" ? "below" : "right");
-export const floating = (tab = shownTab()) => place(tab).float === true;
+export const floating = (tab = shownTab()) => place(tab).float !== false;
 export const floatOpen = () => floating() && shared("editor.open") === true;
 
 /** Changes the shown herdr tab's place: `{ dock }` or `{ float }`. */
