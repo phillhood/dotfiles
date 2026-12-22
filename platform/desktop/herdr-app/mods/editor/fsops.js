@@ -10,9 +10,41 @@ export async function listDir(path, on) {
   return out.sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
 }
 
+/** "dir", "file", or null when nothing is at `path`. */
+export async function kindAt(path, on) {
+  const r = await exec("sh", ["-c", 'if [ -d "$1" ]; then echo d; elif [ -e "$1" ]; then echo f; fi', "editor", path], { on }).catch(() => null);
+  const k = r?.stdout.trim();
+  return k === "d" ? "dir" : k === "f" ? "file" : null;
+}
+
 export async function gitTop(cwd, on) {
   const r = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on }).catch(() => null);
   return r?.code === 0 ? r.stdout.trim() : null;
+}
+
+/**
+ * The repo's worktrees from `git worktree list`: the main checkout first, then linked ones.
+ * Each is { path, branch, head, detached, bare, prunable }. Empty outside a repo.
+ */
+export async function worktrees(cwd, on) {
+  const r = await exec("git", ["worktree", "list", "--porcelain"], { cwd, on }).catch(() => null);
+  if (r?.code !== 0) return [];
+  const out = [];
+  for (const block of r.stdout.replace(/\r/g, "").split(/\n\n+/)) {
+    const wt = {};
+    for (const line of block.split("\n")) {
+      const sp = line.indexOf(" ");
+      const k = sp < 0 ? line : line.slice(0, sp), v = sp < 0 ? "" : line.slice(sp + 1);
+      if (k === "worktree") wt.path = v;
+      else if (k === "branch") wt.branch = v.replace(/^refs\/heads\//, "");
+      else if (k === "HEAD") wt.head = v.slice(0, 7);
+      else if (k === "detached") wt.detached = true;
+      else if (k === "bare") wt.bare = true;
+      else if (k === "prunable") wt.prunable = true;
+    }
+    if (wt.path) out.push(wt);
+  }
+  return out;
 }
 
 export async function gitMarks(root, on) {

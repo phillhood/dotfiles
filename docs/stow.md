@@ -183,13 +183,18 @@ The editor follows the shown Herdr tab: each tab has its own open files, and its
 the repo of that tab's first terminal. While no files are open the tree moves with that terminal's
 `cd`; with files open it stays put. Clicking the root's name (or `ctrl-alt-r`) picks another root,
 as does "Open as Root Folder" on a folder's right-click menu, and a picked root stays until "Follow
-the terminal" is picked. Files open during a move stay open on the same paths. Open files and the
-root are saved per Herdr tab id, which survives restarts.
+the terminal" is picked. Files open during a move stay open on the same paths. The picker is a
+dropdown under the root's name with the repo's worktrees, "Follow the terminal" and "Other folder…",
+which swaps the list for a path box. Picking a worktree reopens the open files at the same paths in that
+worktree, and is refused while any has unsaved edits. Open files and the root are saved per Herdr tab
+id, which survives restarts.
 Each tab also has its own place (right or below, docked or floating) and size, kept when the root
 moves. Which panel is open (editor, Files, Changes or none) is per tab too, kept by `my-tabs`. A new
 tab starts with none, and its editor docked on the right at the size last used in its folder. Whether
 the explorer is shown, explorer width and word wrap are saved per folder (machine and repo root), so
-tabs on the same repo share them. All of it is kept separately in each app home. A preview tab
+tabs on the same repo share them, as do the repo's worktrees. All of it is kept separately in each
+app home. Images on another machine are copied over `exec` into `<app home>/data/editor/preview/`
+to be shown, after asking above 50 MB; PDFs preview on this computer only. A preview tab
 (opened with a single click, shown underlined) is replaced by the next preview until it is edited
 or double-clicked, and only the active preview is restored. Clicking a file path in a terminal opens
 it in the editor at the clicked line: `editor/link.js` is a file link handler listed after
